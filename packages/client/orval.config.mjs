@@ -19,7 +19,10 @@ export default {
   fixture: {
     input: {
       target: "./test/generated/openapi.json",
-      filters: { mode: "include", operationIds: ["echoFixture"] },
+      filters: {
+        mode: "include",
+        operationIds: ["echoFixture", "emptyFixture"],
+      },
     },
     output: { ...output, target: "./test/generated/client.ts" },
   },

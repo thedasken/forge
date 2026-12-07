@@ -64,7 +64,7 @@ through 2147483647. If draining or cleanup exceeds the deadline, the process
 exits with status 1.
 
 ```sh
-pnpm --filter @forge/api test
+pnpm test
 pnpm --filter @forge/api test:integration
 pnpm --filter @forge/fastify-spike test
 ```
@@ -107,7 +107,8 @@ state after any configured retries. `ForgeRequestError` from
   codes, malformed bodies and unexpected response formats use a generic
   message. Readiness HTTP 503 still sends `{"status":"unavailable"}` and
   reaches consumers as an HTTP error with status 503 and no code.
-- `network` covers fetch rejections with a fixed message.
+- `network` covers genuine fetch failures with a fixed message. Cancelling an
+  `AbortSignal` during fetch or body reading preserves the signal's reason.
 - `invalid-response` retains the status when successful JSON cannot be read.
 
 Fetch uses manual redirect handling, so redirects reject as HTTP failures.

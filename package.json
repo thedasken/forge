@@ -8,6 +8,7 @@
     "node": "26.14.0"
   },
   "scripts": {
+    "test": "pnpm --recursive --filter './apps/*' --filter './packages/*' run test",
     "lint": "biome check .",
     "typecheck": "tsc --project tsconfig.json && pnpm --recursive run typecheck",
     "contracts:generate": "pnpm --filter @forge/api contracts:export && pnpm --filter @forge/client generate",

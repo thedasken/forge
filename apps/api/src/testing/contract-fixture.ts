@@ -9,7 +9,8 @@ export function buildContractFixture() {
     checkReadiness: async () => true,
   });
   app.register(async (scope) => {
-    scope.withTypeProvider<ZodTypeProvider>().post(
+    const routes = scope.withTypeProvider<ZodTypeProvider>();
+    routes.post(
       "/test/echo",
       {
         schema: {
@@ -24,6 +25,16 @@ export function buildContractFixture() {
       },
       async ({ body: { text } }, reply) =>
         reply.code(200).send({ text: text === "invalid-output" ? "" : text }),
+    );
+    routes.post(
+      "/test/empty",
+      {
+        schema: {
+          operationId: "emptyFixture",
+          response: { 204: z.undefined().describe("No content") },
+        },
+      },
+      async (_request, reply) => reply.code(204).send(),
     );
   });
   return app;

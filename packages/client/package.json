@@ -8,7 +8,7 @@
   },
   "scripts": {
     "generate": "orval --config orval.config.mjs && biome format --write generated/openapi.json test/generated/openapi.json",
-    "test": "tsx --test test/client.test.ts",
+    "test": "vitest run",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
@@ -20,6 +20,6 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "orval": "8.52.0",
-    "tsx": "4.23.15"
+    "vitest": "5.1.2"
   }
 }

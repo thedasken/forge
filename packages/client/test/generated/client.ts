@@ -188,3 +188,83 @@ export const useEchoFixture = <
 > => {
   return useMutation(getEchoFixtureMutationOptions(options), queryClient);
 };
+
+export const getEmptyFixtureUrl = () => {
+  return `/test/empty`;
+};
+
+export const emptyFixture = async (
+  options?: Parameters<typeof request>[1],
+): Promise<void> => {
+  return request<void>(getEmptyFixtureUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getEmptyFixtureMutationKey = () => ["emptyFixture"] as const;
+
+export const getEmptyFixtureMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof emptyFixture>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof request>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof emptyFixture>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getEmptyFixtureMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof emptyFixture>>,
+    void
+  > = () => {
+    return emptyFixture(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EmptyFixtureMutationResult = NonNullable<
+  Awaited<ReturnType<typeof emptyFixture>>
+>;
+
+export type EmptyFixtureMutationError = ErrorType<unknown>;
+
+export const useEmptyFixture = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof emptyFixture>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof request>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof emptyFixture>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getEmptyFixtureMutationOptions(options), queryClient);
+};

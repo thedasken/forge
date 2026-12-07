@@ -31,12 +31,14 @@ export class ForgeRequestError extends Error {
 // Orval uses this export as the default TanStack Query error type.
 export type ErrorType<_GeneratedError> = ForgeRequestError;
 
-async function readErrorCode(response: Response) {
+async function readErrorCode(response: Response, signal?: AbortSignal | null) {
   try {
     const body: unknown = await response.json();
+    signal?.throwIfAborted();
     const result = httpErrorResponse.safeParse(body);
     return result.success ? result.data.code : undefined;
   } catch {
+    signal?.throwIfAborted();
     return undefined;
   }
 }
@@ -45,33 +47,41 @@ export async function request<T>(
   url: string,
   options?: RequestInit,
 ): Promise<T> {
+  const signal = options?.signal;
+  signal?.throwIfAborted();
   let response: Response;
   try {
     response = await fetch(url, { ...options, redirect: "manual" });
   } catch {
+    signal?.throwIfAborted();
     throw new ForgeRequestError({ kind: "network" });
   }
+
+  signal?.throwIfAborted();
 
   if (!response.ok) {
     throw new ForgeRequestError({
       kind: "http",
       status: response.status,
-      code: await readErrorCode(response),
+      code: await readErrorCode(response, signal),
     });
   }
 
   if (
     response.status === 204 ||
     response.status === 205 ||
-    options?.method === "HEAD"
+    options?.method?.toUpperCase() === "HEAD"
   ) {
     return undefined as T;
   }
 
   try {
     // Successful JSON shapes come from the server's route contracts.
-    return (await response.json()) as T;
+    const body: unknown = await response.json();
+    signal?.throwIfAborted();
+    return body as T;
   } catch {
+    signal?.throwIfAborted();
     throw new ForgeRequestError({
       kind: "invalid-response",
       status: response.status,

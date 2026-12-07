@@ -230,6 +230,16 @@
           }
         }
       }
+    },
+    "/test/empty": {
+      "post": {
+        "operationId": "emptyFixture",
+        "responses": {
+          "204": {
+            "description": "No content"
+          }
+        }
+      }
     }
   }
 }
