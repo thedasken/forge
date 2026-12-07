@@ -1,6 +1,8 @@
 import { NavLink, Outlet, Route, Routes } from "react-router";
 import { HealthPage } from "@/features/health/health-page";
 
+import { TasksPage } from "@/features/tasks/tasks-page";
+
 function AppShell() {
   const linkClass =
     "rounded-sm underline-offset-4 hover:underline aria-[current=page]:font-semibold aria-[current=page]:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -16,6 +18,9 @@ function AppShell() {
             </NavLink>
             <NavLink className={linkClass} to="/health">
               API health
+            </NavLink>
+            <NavLink className={linkClass} to="/tasks">
+              Tasks
             </NavLink>
           </nav>
         </div>
@@ -38,6 +43,7 @@ export function AppRoutes() {
           }
         />
         <Route path="health" element={<HealthPage />} />
+        <Route path="tasks" element={<TasksPage />} />
         <Route
           path="*"
           element={

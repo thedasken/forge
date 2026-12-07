@@ -44,9 +44,9 @@ Fastify reports in its startup log.
 Run `pnpm --filter @forge/api db:generate` after changing the application
 schema and commit the generated SQL and metadata in `apps/api/drizzle`.
 Run `db:migrate` explicitly to apply pending migrations. Repeating the command
-skips migrations already in the ledger. The foundation has zero application
-tables, so the first run creates only Drizzle's migration ledger. API startup
-does not run migrations.
+skips migrations already in the ledger. The first migration creates the
+Tasks table and its pagination index. Run migrations before using Tasks.
+API startup never applies migrations.
 
 - `GET /api/health/live` returns 200 with `{"status":"ok"}` while the API serves requests.
 - `GET /api/health/ready` returns 200 with `{"status":"ok"}` when PostgreSQL answers,
@@ -95,6 +95,11 @@ Open the URL Vite prints and follow **API health**, or go directly to
 result stays visible during refresh. If the refresh fails, the page labels
 that result as historical and reports that current availability is unknown.
 
+Open **Tasks** or go to `/tasks` to add a task, edit its title or completion
+status, and delete it after confirmation. The list shows the newest tasks
+first with 20 per page. Tasks persist in PostgreSQL. This example has no
+authentication and is intended for local use.
+
 Development and local build preview forward same-origin `/api` requests to
 `http://127.0.0.1:3000`. Set `FORGE_API_ORIGIN` in the shell that starts Vite
 if the API listens elsewhere. This setting stays in the Vite process. Preview
@@ -128,8 +133,8 @@ pnpm --filter @forge/client test
 ```
 
 Generation boots the Fastify application through `ready()` with an injected
-readiness probe. It exports OpenAPI 3.1 and runs Orval without a listening
-server or database connection. Commit changes to the OpenAPI and client files
+readiness probe and an in-memory Tasks repository. It exports OpenAPI 3.1
+and runs Orval without a listening server or database connection. Commit changes to the OpenAPI and client files
 in `packages/client/generated` and `packages/client/test/generated` together
 with their inputs. Edit the route schemas or generator configuration to change
 the output. The consistency check compares generated directories against the

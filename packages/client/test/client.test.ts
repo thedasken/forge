@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import {
+  createTask,
+  type deleteTask,
+  getDeleteTaskMutationOptions,
   getGetLivenessQueryOptions,
   getGetReadinessQueryOptions,
   getLiveness,
+  getTask,
 } from "@forge/client";
 import { ForgeRequestError } from "@forge/client/errors";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, expectTypeOf, test, vi } from "vitest";
 import { buildApp } from "../../../apps/api/src/app.js";
+import { createTasks } from "../../../apps/api/src/modules/tasks/application/tasks.js";
+import { fakeTaskRepository } from "../../../apps/api/src/modules/tasks/testing/fake-task-repository.js";
 import { loadConfig } from "../../../apps/api/src/platform/config.js";
 import { buildContractFixture } from "../../../apps/api/src/testing/contract-fixture.js";
 import { request } from "../src/transport.js";
@@ -25,7 +31,7 @@ function useInject(app: ReturnType<typeof buildApp>) {
     assert.ok(typeof url === "string");
     const request = new Request(new URL(url, "http://forge.test"), init);
     const { method } = request;
-    assert.ok(method === "GET" || method === "POST");
+    assert.ok(method === "GET" || method === "POST" || method === "DELETE");
     const result = await app.inject({
       method,
       url,
@@ -282,4 +288,36 @@ test("cancelling generated query options aborts the request and restores cached 
   assert.equal(state?.fetchStatus, "idle");
   assert.equal(state?.error, null);
   assert.deepEqual(state?.data, { status: "ok" });
+});
+
+test("generated Tasks mutation consumes the real 204 response as void", async ({
+  onTestFinished,
+}) => {
+  const app = buildApp(loadConfig({ LOG_LEVEL: "silent" }), {
+    checkReadiness: async () => true,
+    tasks: createTasks(fakeTaskRepository()),
+  });
+  onTestFinished(() => app.close());
+  useInject(app);
+
+  expectTypeOf<ReturnType<typeof deleteTask>>().toEqualTypeOf<Promise<void>>();
+  const client = new QueryClient();
+  onTestFinished(() => client.clear());
+  const mutation = new MutationObserver(client, getDeleteTaskMutationOptions());
+  const task = await createTask({
+    title: "Delete through the generated client",
+  });
+  assert.equal(await mutation.mutate({ id: task.id }), undefined);
+  assert.equal(mutation.getCurrentResult().status, "success");
+  await assert.rejects(
+    getTask(task.id),
+    expectFailure(
+      {
+        kind: "http",
+        status: 404,
+        code: "NOT_FOUND",
+      },
+      "Route not found",
+    ),
+  );
 });

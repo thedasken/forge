@@ -9,10 +9,12 @@ import {
   type HealthDependencies,
   healthRoutes,
 } from "./modules/health/index.js";
+import { type Tasks, tasksRoutes } from "./modules/tasks/index.js";
 import type { ApiConfig } from "./platform/config.js";
 import { publicHttpError, sendHttpError } from "./platform/http/errors.js";
 
 export interface AppDependencies extends HealthDependencies {
+  tasks?: Tasks;
   closeResources?: () => Promise<void>;
 }
 
@@ -40,5 +42,8 @@ export function buildApp(config: ApiConfig, dependencies: AppDependencies) {
     app.addHook("onClose", async () => closeResources());
   }
   app.register(healthRoutes, { prefix: "/api", checkReadiness });
+  if (dependencies.tasks) {
+    app.register(tasksRoutes, { prefix: "/api", tasks: dependencies.tasks });
+  }
   return app;
 }
