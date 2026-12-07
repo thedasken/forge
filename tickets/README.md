@@ -16,7 +16,7 @@ Execute in dependency order. The T01 decision gate is complete and Fastify is ap
 
 - [x] [T06 — Tasks vertical slice](T06.md) — approved for merge in PR #7.
 
-- [ ] [T07 — Copier template](T07.md) — implementation verified, awaiting human review.
+- [x] [T07 — Copier template](T07.md) — approved for merge in PR #8.
 
 - [ ] [T08 — Production deployment](T08.md) — depends on T07
 
