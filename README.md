@@ -21,15 +21,14 @@ The template uses built-in Copier and Jinja features. It requires no
 
 ## Generate an application
 
-Use a commit SHA or a release tag that contains this template. The examples
-use a local Forge checkout. You can replace `$PWD` with
-`https://github.com/thedasken/forge.git` and supply a revision available on the
-remote. Run the commands from the Forge checkout and choose a destination
-outside it.
+For applications you intend to keep, use the canonical Forge GitHub URL and
+an explicit release tag or commit SHA that contains this template. Replace
+the placeholder below with a revision available on GitHub.
 
 ```sh
-revision=$(git rev-parse HEAD)
-copier copy --vcs-ref "$revision" "$PWD" ../my-app
+source=https://github.com/thedasken/forge.git
+revision=REPLACE_WITH_RELEASE_TAG_OR_COMMIT_SHA
+copier copy --vcs-ref "$revision" "$source" ../my-app
 ```
 
 Copier asks for `project_name` and `include_example`. Use 1–48 lowercase
@@ -41,16 +40,20 @@ defaults with `--defaults`. Set `include_example=true` to include Tasks.
 
 ```sh
 copier copy --vcs-ref "$revision" --defaults \
-  --data project_name=my-app "$PWD" ../my-app
+  --data project_name=my-app "$source" ../my-app
 
 copier copy --vcs-ref "$revision" --defaults \
-  --data project_name=my-tasks --data include_example=true "$PWD" ../my-tasks
+  --data project_name=my-tasks --data include_example=true "$source" ../my-tasks
 ```
 
 Each output has its own README for initializing Git, installing dependencies,
 starting PostgreSQL, applying migrations, running the API and frontend, and
 running the workspace checks. Commit the generated `.copier-answers.yml` to
-retain the recorded template origin, revision and answers.
+retain the template revision and answers. Copier records the template source
+as `_src_path`. The GitHub URL lets collaborators identify and access the same
+source on another machine. An absolute path recorded from a local checkout
+may only work on the original machine. Keep the metadata as Copier generates
+it. Automated template upgrades are deferred.
 
 ## Maintain the template
 
@@ -58,20 +61,45 @@ Read [SPEC.md](SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md),
 [CONVENTIONS.md](CONVENTIONS.md), and the [ticket backlog](tickets/README.md).
 The application source lives under `templates/fullstack-typescript`.
 
-Run the generation smoke check with Copier 9.19.1, Node.js 26.14.0, pnpm
-12.26.0 and Docker Compose available. It generates both variants from the
-selected committed revision into fresh temporary directories, initializes
-independent Git repositories, and runs the application checks.
+### Generate from a local checkout
+
+For template development, generate from a committed local revision into a
+directory outside Forge. The smoke and refresh scripts use this workflow.
+
+```sh
+revision=$(git rev-parse HEAD)
+copier copy --vcs-ref "$revision" "$PWD" ../forge-dev-app
+```
+
+### Refresh generated artifacts
+
+Use Copier 9.19.1, Node.js 26.14.0 and pnpm 12.26.0. Commit the template inputs
+first. The script reads `HEAD` and rejects staged, unstaged or untracked
+changes to the template or `copier.yml` so it uses the intended inputs.
+
+```sh
+./tooling/refresh-template.sh
+```
+
+The script generates both variants in temporary directories, installs from
+the shared frozen lockfile and runs each variant's `pnpm contracts:generate`.
+It copies back the OpenAPI and Orval files and the shared contract test
+fixtures after both variants succeed and the fixtures agree.
+
+After changing dependency manifests, commit the intended changes with exact
+versions and run `./tooling/refresh-template.sh --lockfile`. This passes the
+existing lockfile to pnpm for re-resolution where the manifests require it
+and checks frozen installation in both variants before publishing the
+updated lockfile. Review and commit any artifact changes before repeating
+the command or running verification.
+
+### Verify a committed revision
+
+The smoke check generates both variants from the selected commit, initializes
+independent Git repositories in temporary directories, and runs the application
+checks. It leaves the template untouched. Docker with Compose is required
+for the PostgreSQL integration tests.
 
 ```sh
 ./tooling/smoke-template.sh HEAD
 ```
-
-After updating route schemas, generate each variant into a temporary project
-and run its `pnpm contracts:generate`. Copy the resulting
-`packages/client/generated/{client.ts,openapi.json}` files back to the
-corresponding conditional filenames in the template. The fixture artifacts
-in `packages/client/test/generated` are shared. After changing workspace
-manifests, regenerate the shared lockfile from a generated application with
-the pinned pnpm version and copy it back to the template. The smoke check
-validates that the committed artifacts match both variants.
