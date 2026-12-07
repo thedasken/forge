@@ -21,27 +21,55 @@ workspace tooling and the T01 spike with the root config, then runs the
 `typecheck` script in each workspace package that defines one. Application
 compiler configs inherit the T00 strict compiler rules.
 
-## API foundation
+## Local API and PostgreSQL
 
-Run `pnpm --filter @forge/api start` from the repository root. The API binds
-to `127.0.0.1:3000` by default and emits structured JSON logs through Fastify.
-Set `HOST`, `PORT`, and `LOG_LEVEL` in the process environment to override the
-defaults. `SHUTDOWN_TIMEOUT_MS` sets the shutdown deadline in whole
-milliseconds and defaults to `30000`. Valid values are 1 through 2147483647.
+Copy `apps/api/.env.example` to `apps/api/.env`. Set `POSTGRES_DB` and
+`POSTGRES_USER` to names for your local database and role. Generate a local
+password (for example with `openssl rand -hex 24`) and set
+`POSTGRES_PASSWORD`. The environment file is ignored by Git. Change
+`POSTGRES_PORT` if port 5432 is in use.
 
-For a local file, copy `apps/api/.env.example` to `apps/api/.env`
-and run `pnpm --filter @forge/api exec node --import tsx --env-file=.env src/server.ts`.
-Use `PORT=0` to let the OS choose a free port, which is reported in the startup log.
+```sh
+docker compose --env-file apps/api/.env up -d --wait
+pnpm --filter @forge/api db:migrate
+pnpm --filter @forge/api start
+```
+
+Compose runs PostgreSQL on loopback and stores its data in a named volume.
+The API runs as a local Node.js process and reads the same environment file.
+It binds to `127.0.0.1:3000` by default. Override `HOST`, `PORT`, and
+`LOG_LEVEL` in the environment. `PORT=0` asks the OS for a free port, which
+Fastify reports in its startup log.
+
+Run `pnpm --filter @forge/api db:generate` after changing the application
+schema and commit the generated SQL and metadata in `apps/api/drizzle`.
+Run `db:migrate` explicitly to apply pending migrations. Repeating the command
+skips migrations already in the ledger. The foundation has zero application
+tables, so the first run creates only Drizzle's migration ledger. API startup
+does not run migrations.
 
 - `GET /api/health/live` returns 200 with `{"status":"ok"}` while the API serves requests.
-- `GET /api/health/ready` returns 200 with `{"status":"ok"}` when its injected probe succeeds,
-  or 503 with `{"status":"unavailable"}` when it fails. The T02 entry point supplies
-  an always-ready probe. T03 will connect readiness to PostgreSQL.
+- `GET /api/health/ready` returns 200 with `{"status":"ok"}` when PostgreSQL answers,
+  or 503 with `{"status":"unavailable"}` if the probe fails or reaches its deadline.
+  `DB_READINESS_TIMEOUT_MS` defaults to 1000 ms and covers checkout and query.
+  `DB_CONNECTION_TIMEOUT_MS` defaults to 5000 ms and controls how long the pool
+  waits for a connection, independently of the readiness deadline. After a
+  readiness timeout, the outstanding checkout settles before another probe
+  can start. `DB_POOL_MAX` defaults to 10 connections for the application pool.
 
-On SIGINT or SIGTERM, Fastify drains in-flight requests before closing
-resources. Repeated signals share the original deadline. If draining or
-cleanup exceeds that deadline, the process exits with status 1.
+On SIGINT or SIGTERM, Fastify drains in-flight requests and closes the pool.
+Repeated signals share the original shutdown deadline.
+`SHUTDOWN_TIMEOUT_MS` defaults to 30000 and accepts whole milliseconds from 1
+through 2147483647. If draining or cleanup exceeds the deadline, the process
+exits with status 1.
 
-Run `pnpm --filter @forge/api test` to run Vitest. It discovers test files
-recursively within the API workspace. Run
-`pnpm --filter @forge/fastify-spike test` for the T01 regression suite.
+```sh
+pnpm --filter @forge/api test
+pnpm --filter @forge/api test:integration
+pnpm --filter @forge/fastify-spike test
+```
+
+The integration suite requires Docker with Compose. It creates a separate
+Compose project with generated test credentials, a random loopback port and
+its own volume, then removes the project and volume. The development database
+can stay running while the suite runs.

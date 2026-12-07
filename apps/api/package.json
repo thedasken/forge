@@ -3,17 +3,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --import tsx src/server.ts",
-    "test": "vitest run",
+    "start": "node --import tsx --env-file-if-exists=.env src/server.ts",
+    "test": "vitest run src",
+    "test:integration": "vitest run integration",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --import tsx --env-file-if-exists=.env src/platform/database/migrate.ts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
+    "pg": "8.23.1",
     "tsx": "4.23.15",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
     "vitest": "5.1.2"
   }
 }

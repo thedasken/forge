@@ -42,7 +42,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     );
     assert.match(log.msg, /^Server listening at http:\/\/127\.0\.0\.1:\d+$/);
     const address = log.msg.slice("Server listening at ".length);
-    const response = await fetch(`${address}/api/health/ready`);
+    const response = await fetch(`${address}/api/health/live`);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: "ok" });
     assert.ok(child.kill(signal));
@@ -116,6 +116,9 @@ function launch(overrides: NodeJS.ProcessEnv = {}) {
         PORT: "0",
         LOG_LEVEL: "info",
         SHUTDOWN_TIMEOUT_MS: "30000",
+        POSTGRES_DB: "unit_test",
+        POSTGRES_USER: "unit_test",
+        POSTGRES_PASSWORD: "unused",
         ...overrides,
       },
       stdio: ["ignore", "pipe", "pipe"],
