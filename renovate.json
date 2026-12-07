@@ -91,5 +91,5 @@
 			"datasourceTemplate": "npm"
 		}
 	],
-	"skipArtifacts": true
+	"skipArtifactsUpdate": true
 }
