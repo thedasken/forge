@@ -21,7 +21,8 @@ generation settings. Keep secrets in local environment files.
 ## Start PostgreSQL and the API
 
 Copy `apps/api/.env.example` to `apps/api/.env` and set
-`POSTGRES_PASSWORD` to a local password, for example one created with
+`POSTGRES_DB` and `POSTGRES_USER` to names for your local database and role.
+Set `POSTGRES_PASSWORD` to a local password, for example one created with
 `openssl rand -hex 24`. Adjust `POSTGRES_PORT` if 5432 is already in use.
 
 ```sh

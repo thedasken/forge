@@ -16,7 +16,7 @@ if copier copy --quiet --defaults --vcs-ref "$revision" \
   echo 'Copier accepted an invalid project name.' >&2
   exit 1
 fi
-grep -Fq 'Use 1–64 lowercase letters' "$scratch/invalid.log"
+grep -Fq 'Use 1–48 lowercase letters' "$scratch/invalid.log"
 
 verify() (
   local variant=$1

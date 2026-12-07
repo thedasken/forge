@@ -7,6 +7,8 @@ import { expect, test, vi } from "vitest";
 import { AppRoutes } from "@/app/app-routes";
 import { createQueryClient } from "@/app/query-client";
 
+const projectName = "{{ project_name }}";
+
 function renderApp(initialPath = "/") {
   const client = createQueryClient();
   const view = render(
@@ -36,7 +38,7 @@ test("navigates to API health, renders loading and errors, and recovers on retry
   const dispose = renderApp();
 
   try {
-    expect(screen.getByRole("heading", { name: "{{ project_name }}" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: projectName })).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
 
     const healthLink = screen.getByRole("link", { name: "API health" });
@@ -69,7 +71,7 @@ test("navigates to API health, renders loading and errors, and recovers on retry
     expect(fetch).toHaveBeenCalledTimes(2);
 
     await user.click(screen.getByRole("link", { name: "Home" }));
-    expect(screen.getByRole("heading", { name: "{{ project_name }}" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: projectName })).toBeTruthy();
   } finally {
     dispose();
   }

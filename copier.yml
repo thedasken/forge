@@ -27,8 +27,8 @@ project_name:
   help: Application name (for example, acme-app)
   validator: >-
     {% if not (project_name | regex_search('\\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\\Z'))
-       or project_name | length > 64 %}
-    Use 1–64 lowercase letters, digits and single hyphens, starting with a letter
+       or project_name | length > 48 %}
+    Use 1–48 lowercase letters, digits and single hyphens, starting with a letter
     and ending with a letter or digit.
     {% endif %}
 include_example:

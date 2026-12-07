@@ -32,7 +32,7 @@ revision=$(git rev-parse HEAD)
 copier copy --vcs-ref "$revision" "$PWD" ../my-app
 ```
 
-Copier asks for `project_name` and `include_example`. Use 1–64 lowercase
+Copier asks for `project_name` and `include_example`. Use 1–48 lowercase
 ASCII letters, digits and single hyphens for the name. Start with a letter
 and end with a letter or digit. The example defaults to false.
 
