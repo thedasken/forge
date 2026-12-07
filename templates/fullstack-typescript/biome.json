@@ -10,6 +10,10 @@
   },
   "overrides": [
     {
+      "includes": [".copier-answers.yml"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["apps/web/**/*.css"],
       "css": {
         "parser": { "tailwindDirectives": true }
