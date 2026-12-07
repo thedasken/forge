@@ -12,7 +12,7 @@ Execute in dependency order. The T01 decision gate is complete and Fastify is ap
 
 - [x] [T04 — Contracts and client](T04.md) — approved for merge in PR #5.
 
-- [ ] [T05 — Web foundation](T05.md) — depends on T04
+- [ ] [T05 — Web foundation](T05.md) — verified, awaiting human review.
 
 - [ ] [T06 — Tasks vertical slice](T06.md) — depends on T03,T04,T05
 

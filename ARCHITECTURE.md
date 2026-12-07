@@ -9,3 +9,33 @@ Dependency rules: domain imports no framework; application depends on domain and
 Contracts package owns HTTP Zod schemas, not domain entities or DB rows. Fastify validates input and serializes responses via compatible Zod integration. Export OpenAPI deterministically without listening or requiring a live DB; Orval consumes it and generates client/hooks. Generated artifacts committed, regeneration checked by a clean diff. Never edit generated files. Map domain errors to stable HTTP error schemas; do not leak internals.
 
 Configuration: validate env at startup; local .env ignored, example committed; frontend uses relative /api via Vite proxy locally and Nginx in production. API listens on container interface in production. Separate migration execution from API startup; Compose gates API on successful migration and healthy DB. Graceful shutdown closes DB pool. Liveness independent of DB, readiness checks DB.
+
+## Web
+
+In `apps/web/src`, `app/` owns routes, the shell and the QueryClient.
+`features/health/` owns the liveness UI. Reusable shadcn/ui primitives live
+in `components/ui/`. The health route calls `useGetLiveness` from
+`@forge/client`, which uses the existing Fetch transport. HTTP schemas and
+public error messages come from `@forge/contracts`. Frontend code imports
+these packages through their public exports.
+
+TanStack Query owns server state. Queries are immediately stale and stay in
+cache for five minutes after the last observer leaves. Stale queries refetch
+on mount and network reconnect. Window focus does not refetch. Queries and
+mutations have automatic retries disabled so failures surface promptly and
+mutation retries require an explicit choice. Features can override defaults
+when their behavior calls for it.
+
+Use React Hook Form with `zodResolver`. For forms that submit API data, import
+the request schema from `@forge/contracts` so validation and normalization
+remain shared. The form under `test/forms/` uses a local schema for fixture-only
+data and checks invalid input and normalized submission.
+
+| Choice | Reason |
+| --- | --- |
+| React 19.3.1, TanStack Query 5.108.6 and Zod 4.6.7 | Match the client and contracts workspaces so the provider, generated hooks and schemas share compatible runtimes. |
+| Vite 8.4.1 and React plugin 6.3.1 | The plugin declares a Vite 8 peer range. Both support the pinned Node version. The web TypeScript config inherits the root strict options and adds browser libraries, the JSX transform and bundler resolution. [Vite guide](https://vite.dev/guide/) |
+| Tailwind CSS and its Vite plugin 4.3.5 | The plugin declares Vite 8 support. shadcn/ui is initialized with `components.json`, CSS theme variables and a single New York button adapted to a native button. The button uses `clsx` and `tailwind-merge` for class composition. [shadcn/ui manual installation](https://ui.shadcn.com/docs/installation/manual) |
+| React Router 8.5.3 | Its peer range includes the pinned React and React DOM. Browser routing supports direct links to features and a fallback page. |
+| React Hook Form 7.93.0 and resolvers 7.0.12 | The resolver's peer ranges cover the pinned form library and Zod 4. The integration uses Zod's normalized output as form submission data. |
+| Vitest 5.1.2, jsdom 31.0.1 and Testing Library | Vitest matches the existing application suites. jsdom supports the pinned Node version, and Testing Library exercises route navigation and forms through accessible roles and user events. |

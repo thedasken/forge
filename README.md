@@ -74,6 +74,32 @@ Compose project with generated test credentials, a random loopback port and
 its own volume, then removes the project and volume. The development database
 can stay running while the suite runs.
 
+## Local web
+
+Run the API and web in separate terminals. Both run directly on Node.js.
+The liveness demo works without a running PostgreSQL server. The API still
+requires the database settings from its environment example at startup. For
+database-backed development, use a local PostgreSQL instance or the Compose
+service described above.
+
+```sh
+pnpm --filter @forge/web dev
+pnpm --filter @forge/web build
+pnpm --filter @forge/web preview
+pnpm --filter @forge/web test
+pnpm --filter @forge/web typecheck
+```
+
+Open the URL Vite prints and follow **API health**, or go directly to
+`/health`. **Check again** sends a new liveness check. Starting the API shows
+the success state, and stopping it and checking again shows the error state.
+
+Development and local build preview forward same-origin `/api` requests to
+`http://127.0.0.1:3000`. Set `FORGE_API_ORIGIN` in the shell that starts Vite
+if the API listens elsewhere. This setting stays in the Vite process. Preview
+serves the build from `apps/web/dist`. See [frontend architecture](ARCHITECTURE.md#web)
+for the organization, dependency choices and query defaults.
+
 ## HTTP contracts and generated client
 
 `packages/contracts` owns the Zod wire schemas and inferred TypeScript types.

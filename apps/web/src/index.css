@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fafafa;
+  --foreground: #171717;
+  --primary: #262626;
+  --primary-foreground: #fafafa;
+  --muted-foreground: #525252;
+  --border: #d4d4d4;
+  --ring: #525252;
+  --destructive: #991b1b;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground;
+  }
+}
