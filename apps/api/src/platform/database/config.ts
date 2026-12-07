@@ -16,6 +16,7 @@ const environment = z.object({
   POSTGRES_USER: z.string().trim().min(1),
   POSTGRES_PASSWORD: z.string().min(1),
   DB_POOL_MAX: positiveInteger("10", 100),
+  DB_CONNECTION_TIMEOUT_MS: positiveInteger("5000", 2_147_483_647),
   DB_READINESS_TIMEOUT_MS: positiveInteger("1000", 30000),
 });
 
@@ -33,6 +34,7 @@ export function loadDatabaseConfig(env: NodeJS.ProcessEnv) {
     user: result.data.POSTGRES_USER,
     password: result.data.POSTGRES_PASSWORD,
     max: result.data.DB_POOL_MAX,
+    connectionTimeoutMillis: result.data.DB_CONNECTION_TIMEOUT_MS,
     readinessTimeoutMs: result.data.DB_READINESS_TIMEOUT_MS,
   };
 }

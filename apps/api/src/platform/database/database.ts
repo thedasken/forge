@@ -1,17 +1,18 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import pg, { type PoolClient } from "pg";
 import type { DatabaseConfig } from "./config.js";
 
 export function createDatabase({
   readinessTimeoutMs,
   ...config
 }: DatabaseConfig) {
-  const pool = new pg.Pool({
-    ...config,
-    connectionTimeoutMillis: readinessTimeoutMs,
-  });
-  // pg emits errors for idle connections after the database disconnects.
-  pool.on("error", ignoreConnectionError);
+  const pool = new pg.Pool(config);
+  const loggedFailures = new WeakSet<PoolClient>();
+  pool.on("error", (_error, client) => logConnectionError(client, "idle"));
+  pool.on("acquire", (client) => client.on("error", logCheckedOutError));
+  pool.on("release", (_error, client) =>
+    client.off("error", logCheckedOutError),
+  );
 
   const db = drizzle({ client: pool });
   let probe: { result: Promise<boolean>; finished: Promise<void> } | undefined;
@@ -19,12 +20,21 @@ export function createDatabase({
 
   function checkReadiness() {
     if (closing) return Promise.resolve(false);
+    // Keep an expired checkout in flight until pg settles it, so subsequent
+    // requests cannot enqueue additional checkouts while the pool is busy.
     if (probe) return probe.result;
 
     const deadline = Promise.withResolvers<false>();
     const expiresAt = performance.now() + readinessTimeoutMs;
-    const timer = setTimeout(() => deadline.resolve(false), readinessTimeoutMs);
-    const work = queryReadiness(expiresAt, deadline.promise);
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      deadline.resolve(false);
+    }, readinessTimeoutMs);
+    const work = queryReadiness(
+      () => expired || performance.now() >= expiresAt,
+      deadline.promise,
+    );
     const result = Promise.race([work, deadline.promise]);
     const finished = work.then(() => {
       clearTimeout(timer);
@@ -34,20 +44,25 @@ export function createDatabase({
     return result;
   }
 
-  async function queryReadiness(expiresAt: number, deadline: Promise<false>) {
+  async function queryReadiness(
+    hasExpired: () => boolean,
+    deadline: Promise<false>,
+  ) {
     try {
       const client = await pool.connect();
-      client.on("error", ignoreConnectionError);
+      if (hasExpired()) {
+        client.release();
+        return false;
+      }
+
       let healthy = false;
       try {
-        if (performance.now() >= expiresAt) return false;
         healthy = await Promise.race([
-          client.query("SELECT 1").then(() => performance.now() < expiresAt),
+          client.query("SELECT 1").then(() => !hasExpired()),
           deadline,
         ]);
         return healthy;
       } finally {
-        client.off("error", ignoreConnectionError);
         // An interrupted query must never be returned to the idle pool.
         client.release(!healthy);
       }
@@ -61,7 +76,25 @@ export function createDatabase({
     return closing;
   }
 
+  function logCheckedOutError(this: PoolClient) {
+    logConnectionError(this, "checked_out");
+  }
+
+  function logConnectionError(
+    client: PoolClient,
+    state: "idle" | "checked_out",
+  ) {
+    // A fatal server error can be followed by a socket error on the same client.
+    if (loggedFailures.has(client)) return;
+    loggedFailures.add(client);
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        event: "postgres_connection_error",
+        state,
+      }),
+    );
+  }
+
   return { db, checkReadiness, closeResources };
 }
-
-function ignoreConnectionError() {}

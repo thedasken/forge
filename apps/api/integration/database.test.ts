@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/platform/config.js";
 import { loadDatabaseConfig } from "../src/platform/database/config.js";
@@ -19,6 +19,7 @@ const environment = {
   POSTGRES_PASSWORD: randomUUID(),
   POSTGRES_PORT: "0",
   DB_POOL_MAX: "1",
+  DB_CONNECTION_TIMEOUT_MS: "1200",
   DB_READINESS_TIMEOUT_MS: "300",
 };
 const appConfig = loadConfig({ LOG_LEVEL: "silent", PORT: "0" });
@@ -99,7 +100,7 @@ test("fresh startup creates no schema and migrations run safely twice", async ({
   assert.equal((await app.inject("/api/health/ready")).statusCode, 200);
 });
 
-test("readiness bounds a shared checkout when the pool is exhausted", async ({
+test("readiness expires one shared checkout and returns a late client without querying", async ({
   onTestFinished,
 }) => {
   const database = createDatabase(config);
@@ -107,6 +108,7 @@ test("readiness bounds a shared checkout when the pool is exhausted", async ({
   onTestFinished(() => app.close());
   const pool = database.db.$client;
   const client = await pool.connect();
+  const query = vi.spyOn(client, "query");
   try {
     const started = performance.now();
     const responses = Promise.all(
@@ -116,17 +118,29 @@ test("readiness bounds a shared checkout when the pool is exhausted", async ({
     assert.ok(
       (await responses).every((response) => response.statusCode === 503),
     );
-    assert.ok(performance.now() - started < config.readinessTimeoutMs + 500);
-    await expect.poll(() => pool.waitingCount).toBe(0);
+    assert.ok(performance.now() - started < config.readinessTimeoutMs + 150);
+    assert.equal(pool.waitingCount, 1);
+    const repeated = await Promise.all(
+      Array.from({ length: 20 }, () => app.inject("/api/health/ready")),
+    );
+    assert.ok(repeated.every((response) => response.statusCode === 503));
+    assert.equal(pool.waitingCount, 1);
   } finally {
     client.release();
+  }
+  try {
+    await expect.poll(() => pool.idleCount).toBe(1);
+    assert.equal(pool.waitingCount, 0);
+    assert.equal(query.mock.calls.length, 0);
+  } finally {
+    query.mockRestore();
   }
   assert.equal((await app.inject("/api/health/ready")).statusCode, 200);
 });
 
-test("a paused PostgreSQL times out queries and connections while liveness stays up", async ({
-  onTestFinished,
-}) => {
+test("a paused PostgreSQL times out queries and connections while liveness stays up", {
+  timeout: 10_000,
+}, async ({ onTestFinished }) => {
   const database = createDatabase(config);
   const app = buildApp(appConfig, database);
   onTestFinished(() => app.close());
@@ -156,7 +170,7 @@ test("a paused PostgreSQL times out queries and connections while liveness stays
       } finally {
         await release;
       }
-      await expect.poll(() => pool.totalCount).toBe(0);
+      await expect.poll(() => pool.totalCount, { timeout: 2500 }).toBe(0);
       assert.equal(pool.waitingCount, 0);
     }
   } finally {
@@ -185,11 +199,100 @@ test("shutdown and a failed bind close their real pools", async ({
     { code: "EADDRINUSE" },
   );
 
-  await app.close();
+  const client = await database.db.$client.connect();
+  let stopped: Promise<void>;
+  try {
+    assert.equal((await app.inject("/api/health/ready")).statusCode, 503);
+    assert.equal(database.db.$client.waitingCount, 1);
+    stopped = app.close();
+  } finally {
+    client.release();
+  }
+  await stopped;
   for (const { db } of [database, failed]) {
     assert.equal(db.$client.totalCount, 0);
     await assert.rejects(db.$client.connect(), /after calling end/);
   }
+});
+
+test("connection errors are logged safely with idle and checked-out states", async ({
+  onTestFinished,
+}) => {
+  const database = createDatabase(config);
+  const control = createDatabase(config);
+  onTestFinished(async () => {
+    await Promise.all([database.closeResources(), control.closeResources()]);
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => {
+    warn.mockRestore();
+  });
+
+  for (const state of ["idle", "checked_out"] as const) {
+    const client = await database.db.$client.connect();
+    let released = false;
+    try {
+      const result = await client.query<{ pid: number }>(
+        "select pg_backend_pid() as pid",
+      );
+      const pid = result.rows[0]?.pid;
+      assert.ok(pid);
+      if (state === "idle") {
+        client.release();
+        released = true;
+      }
+      await control.db.execute(sql`select pg_terminate_backend(${pid})`);
+      await expect
+        .poll(() => warn.mock.calls.at(-1))
+        .toEqual([
+          JSON.stringify({
+            level: "warn",
+            event: "postgres_connection_error",
+            state,
+          }),
+        ]);
+    } finally {
+      if (!released) client.release();
+    }
+  }
+  assert.equal(warn.mock.calls.length, 2);
+  assert.equal(await database.checkReadiness(), true);
+});
+
+test("migration CLI gives sanitized authentication diagnostics", () => {
+  const invalidPassword = randomUUID();
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      fileURLToPath(
+        new URL("../src/platform/database/migrate.ts", import.meta.url),
+      ),
+    ],
+    {
+      env: {
+        ...process.env,
+        ...environment,
+        POSTGRES_PORT: String(config.port),
+        POSTGRES_PASSWORD: invalidPassword,
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(
+    result.stderr.trim(),
+    JSON.stringify({
+      level: "error",
+      event: "postgres_migration_failed",
+      reason:
+        "PostgreSQL authentication failed. Verify the configured role and password.",
+    }),
+  );
 });
 
 test("a stopped PostgreSQL makes readiness unavailable and leaves liveness healthy", async ({

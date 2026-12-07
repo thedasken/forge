@@ -52,7 +52,10 @@ does not run migrations.
 - `GET /api/health/ready` returns 200 with `{"status":"ok"}` when PostgreSQL answers,
   or 503 with `{"status":"unavailable"}` if the probe fails or reaches its deadline.
   `DB_READINESS_TIMEOUT_MS` defaults to 1000 ms and covers checkout and query.
-  `DB_POOL_MAX` defaults to 10 connections for the application pool.
+  `DB_CONNECTION_TIMEOUT_MS` defaults to 5000 ms and controls how long the pool
+  waits for a connection, independently of the readiness deadline. After a
+  readiness timeout, the outstanding checkout settles before another probe
+  can start. `DB_POOL_MAX` defaults to 10 connections for the application pool.
 
 On SIGINT or SIGTERM, Fastify drains in-flight requests and closes the pool.
 Repeated signals share the original shutdown deadline.
