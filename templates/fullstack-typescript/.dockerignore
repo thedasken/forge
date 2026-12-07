@@ -1,0 +1,12 @@
+**/.git
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/*.local
+**/*.pem
+**/*.key
+**/.npmrc
+**/.copier-answers.yml

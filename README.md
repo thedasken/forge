@@ -103,3 +103,25 @@ for the PostgreSQL integration tests.
 ```sh
 ./tooling/smoke-template.sh HEAD
 ```
+
+### Verify production deployments
+
+Both generated variants include a standalone production Compose file. See the
+generated README for deployment commands and security boundaries. To verify a
+committed Forge revision, use Copier 9.19.1, Docker with BuildKit and Compose,
+Node.js with npm, curl and a host with Chromium's operating-system dependencies.
+
+```sh
+./tooling/smoke-production.sh HEAD
+```
+
+The current checkout supplies the shell runner. The selected commit supplies the
+Copier template and Chromium helper. When running against an older revision,
+select one containing the helper and compatible deployment files.
+
+The check generates both variants, builds the images, and tests fresh
+deployments using disposable Compose projects, Docker-assigned loopback ports
+and isolated volumes. It installs pinned Playwright into a temporary directory
+and uses headless Chromium for direct navigation, reload and same-origin API
+checks. It removes its containers, networks, volumes and application images.
+Docker build cache and the Playwright browser cache can be reused by later runs.

@@ -12,6 +12,7 @@ _exclude:
   - .env
   - .env.*
   - "!.env.example"
+  - "!.env.production.example"
   - |
     {% if not include_example %}
     /apps/api/src/modules/tasks

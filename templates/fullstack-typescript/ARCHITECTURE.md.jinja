@@ -116,3 +116,26 @@ the root strict options.
 | React Router 8.5.3 | Its peer range includes the pinned React and React DOM. Browser routing supports direct links to features and a fallback page. |
 | React Hook Form 7.93.0 and resolvers 7.0.12 | The resolver's peer ranges cover the pinned form library and Zod 4. The integration uses Zod's normalized output as form submission data. |
 | Vitest 5.1.2, jsdom 31.0.1 and Testing Library | Vitest matches the existing application suites. jsdom supports the pinned Node version, and Testing Library exercises route navigation and forms through accessible roles and user events. |
+
+## Production containers
+
+One multi-stage Dockerfile builds two images. The API target compiles the API
+and contracts with TypeScript, installs production dependencies from the frozen
+workspace lockfile and preserves pnpm's workspace links. The runtime contracts
+entry point resolves to compiled JavaScript. The pinned official Node.js
+bookworm-slim base supplies Node, its shared libraries and its standard npm
+installation. Node runs directly as PID 1 under the image's `node` user
+(UID 1000). The API image includes only production application dependencies
+and also runs the one-shot migration command. Compose gives the API 40
+seconds to stop, including its 30-second application deadline for closing
+Fastify and the database pool.
+
+The frontend target builds with Vite and runs non-root Nginx. Nginx serves the
+SPA entry point for direct browser routes, with `no-store` on the entry point
+and immutable caching for hashed assets. It forwards `/api` and `/api/*`
+with their original URI through Docker's internal DNS. The frontend bundle uses
+the same relative API paths used in development.
+
+`compose.prod.yaml` describes the production stack independently of the
+PostgreSQL development Compose file. Database credentials are required at
+runtime. The published frontend port binds to loopback by default.
