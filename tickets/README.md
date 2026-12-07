@@ -18,6 +18,6 @@ Execute in dependency order. The T01 decision gate is complete and Fastify is ap
 
 - [x] [T07 — Copier template](T07.md) — approved for merge in PR #8.
 
-- [ ] [T08 — Production deployment](T08.md) — verification passed, pending human review.
+- [x] [T08 — Production deployment](T08.md) — approved for merge in PR #9.
 
 - [ ] [T09 — Release validation](T09.md) — depends on T08
