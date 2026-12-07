@@ -24,6 +24,7 @@ services:
 
   migrate:
     <<: *api-image
+    pull_policy: never
     command: ["node", "dist/platform/database/migrate.js"]
     environment:
       <<: *database-credentials

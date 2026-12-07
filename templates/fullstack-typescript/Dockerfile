@@ -1,5 +1,7 @@
 FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS toolchain
-RUN npm install --global pnpm@12.26.0
+RUN npm install --global --ignore-scripts pnpm@12.26.0 \
+    && mkdir /node-runtime \
+    && cp -L /usr/lib/*-linux-gnu/libatomic.so.1 /node-runtime/
 WORKDIR /app
 
 FROM toolchain AS workspace
@@ -15,7 +17,8 @@ COPY tsconfig.json ./
 COPY packages/contracts/ packages/contracts/
 COPY apps/api/ apps/api/
 RUN pnpm exec tsc --project packages/contracts/tsconfig.json --noEmit false --rootDir packages/contracts/src --outDir packages/contracts/dist \
-    && pnpm exec tsc --project apps/api/tsconfig.build.json
+    && pnpm exec tsc --project apps/api/tsconfig.build.json \
+    && find apps/api/drizzle/meta -type f ! -name _journal.json -delete
 
 FROM toolchain AS api-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -29,6 +32,7 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
 COPY --from=toolchain /usr/local/bin/node /usr/local/bin/node
+COPY --from=toolchain /node-runtime/libatomic.so.1 /usr/lib/libatomic.so.1
 COPY --from=api-deps /app/node_modules /app/node_modules
 COPY --from=api-deps /app/apps/api /app/apps/api
 COPY --from=api-deps /app/packages/contracts /app/packages/contracts
