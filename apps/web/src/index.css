@@ -1,12 +1,23 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 :root {
   --background: #fafafa;
   --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
   --primary: #262626;
   --primary-foreground: #fafafa;
+  --secondary: #f0f0f0;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
   --muted-foreground: #525252;
+  --accent: var(--secondary);
+  --accent-foreground: var(--foreground);
   --border: #d4d4d4;
+  --input: #8a8a8a;
   --ring: #525252;
   --destructive: #991b1b;
 }
@@ -14,15 +25,29 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
+  --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
 }
 
 @layer base {
+  * {
+    @apply border-border;
+  }
+
   body {
     @apply bg-background text-foreground;
   }

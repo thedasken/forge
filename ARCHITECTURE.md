@@ -26,16 +26,28 @@ mutations have automatic retries disabled so failures surface promptly and
 mutation retries require an explicit choice. Features can override defaults
 when their behavior calls for it.
 
+The liveness page shows a loading message for its first request and retains
+the last successful result during refresh. A failed refresh keeps that result
+visible as history and reports that current availability is unknown. A
+successful retry confirms availability again.
+
 Use React Hook Form with `zodResolver`. For forms that submit API data, import
 the request schema from `@forge/contracts` so validation and normalization
 remain shared. The form under `test/forms/` uses a local schema for fixture-only
 data and checks invalid input and normalized submission.
 
+`pnpm --filter @forge/web typecheck` checks three configurations. The main
+`tsconfig.json` includes browser source and Vite client types.
+`tsconfig.node.json` checks `vite.config.ts` with Node types.
+`tsconfig.test.json` extends the browser configuration for component tests
+and lets explicit Vitest imports supply the runner types. All three inherit
+the root strict options.
+
 | Choice | Reason |
 | --- | --- |
 | React 19.3.1, TanStack Query 5.108.6 and Zod 4.6.7 | Match the client and contracts workspaces so the provider, generated hooks and schemas share compatible runtimes. |
 | Vite 8.4.1 and React plugin 6.3.1 | The plugin declares a Vite 8 peer range. Both support the pinned Node version. The web TypeScript config inherits the root strict options and adds browser libraries, the JSX transform and bundler resolution. [Vite guide](https://vite.dev/guide/) |
-| Tailwind CSS and its Vite plugin 4.3.5 | The plugin declares Vite 8 support. shadcn/ui is initialized with `components.json`, CSS theme variables and a single New York button adapted to a native button. The button uses `clsx` and `tailwind-merge` for class composition. [shadcn/ui manual installation](https://ui.shadcn.com/docs/installation/manual) |
+| Tailwind CSS and its Vite plugin 4.3.5, shadcn CLI 4.24.1 | The plugin declares Vite 8 support. The pinned CLI targets the New York registry through `components.json`. The app uses shared semantic CSS tokens, `tw-animate-css` for registry animation utilities, and the registry Button API with the focused Radix Slot package. `cn` and class-variance-authority provide class composition and variants. Lucide supplies the refresh icon and icons for registry components. [shadcn/ui manual installation](https://ui.shadcn.com/docs/installation/manual) |
 | React Router 8.5.3 | Its peer range includes the pinned React and React DOM. Browser routing supports direct links to features and a fallback page. |
 | React Hook Form 7.93.0 and resolvers 7.0.12 | The resolver's peer ranges cover the pinned form library and Zod 4. The integration uses Zod's normalized output as form submission data. |
 | Vitest 5.1.2, jsdom 31.0.1 and Testing Library | Vitest matches the existing application suites. jsdom supports the pinned Node version, and Testing Library exercises route navigation and forms through accessible roles and user events. |

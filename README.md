@@ -91,14 +91,28 @@ pnpm --filter @forge/web typecheck
 ```
 
 Open the URL Vite prints and follow **API health**, or go directly to
-`/health`. **Check again** sends a new liveness check. Starting the API shows
-the success state, and stopping it and checking again shows the error state.
+`/health`. **Check again** sends a new liveness check. The previous successful
+result stays visible during refresh. If the refresh fails, the page labels
+that result as historical and reports that current availability is unknown.
 
 Development and local build preview forward same-origin `/api` requests to
 `http://127.0.0.1:3000`. Set `FORGE_API_ORIGIN` in the shell that starts Vite
 if the API listens elsewhere. This setting stays in the Vite process. Preview
 serves the build from `apps/web/dist`. See [frontend architecture](ARCHITECTURE.md#web)
 for the organization, dependency choices and query defaults.
+
+Run the pinned shadcn/ui CLI from the web workspace to add components.
+For example, to add the official Input and Dialog when a feature needs both:
+
+```sh
+cd apps/web
+pnpm dlx shadcn@4.24.1 add input dialog
+```
+
+The CLI writes component source under `src/components/ui` and installs
+dependencies for the selected components. Review the generated files, pin
+any new direct dependencies, and run Biome, typecheck and build before
+committing the components and updated lockfile.
 
 ## HTTP contracts and generated client
 

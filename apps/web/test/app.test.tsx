@@ -7,6 +7,21 @@ import { expect, test, vi } from "vitest";
 import { AppRoutes } from "@/app/app-routes";
 import { createQueryClient } from "@/app/query-client";
 
+function renderApp(initialPath = "/") {
+  const client = createQueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return () => {
+    view.unmount();
+    client.clear();
+  };
+}
+
 test("navigates to API health, renders loading and errors, and recovers on retry", async () => {
   const request = Promise.withResolvers<Response>();
   const fetch = vi
@@ -18,14 +33,7 @@ test("navigates to API health, renders loading and errors, and recovers on retry
   vi.stubGlobal("fetch", fetch);
 
   const user = userEvent.setup();
-  const client = createQueryClient();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <AppRoutes />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  const dispose = renderApp();
 
   try {
     expect(screen.getByRole("heading", { name: "Forge" })).toBeTruthy();
@@ -63,7 +71,57 @@ test("navigates to API health, renders loading and errors, and recovers on retry
     await user.click(screen.getByRole("link", { name: "Home" }));
     expect(screen.getByRole("heading", { name: "Forge" })).toBeTruthy();
   } finally {
-    view.unmount();
-    client.clear();
+    dispose();
+  }
+});
+
+test("keeps the previous result visible during refresh, marks it stale on error, and confirms recovery", async () => {
+  const refresh = Promise.withResolvers<Response>();
+  const recovery = Promise.withResolvers<Response>();
+  const live = healthOkResponse.parse({ status: "ok" });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(live))
+      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValueOnce(recovery.promise),
+  );
+  const user = userEvent.setup();
+  const dispose = renderApp("/health");
+  const confirmed = "API is responding. Status: ok.";
+  const previous = "Last successful check: ok.";
+  const refreshing = "Refreshing API health…";
+
+  try {
+    await screen.findByText(confirmed);
+    const check = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Check again",
+    });
+
+    await user.click(check);
+    expect(await screen.findByText(refreshing)).toBeTruthy();
+    expect(screen.getByText(previous)).toBeTruthy();
+    expect(screen.queryByText("Checking API health…")).toBeNull();
+    expect(check.disabled).toBe(true);
+
+    refresh.resolve(new Response(null, { status: 503 }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Health refresh failed. Current API availability is unknown.",
+    );
+    expect(screen.getByText(previous)).toBeTruthy();
+    expect(screen.queryByText(confirmed)).toBeNull();
+    expect(check.disabled).toBe(false);
+
+    await user.click(check);
+    expect(await screen.findByText(refreshing)).toBeTruthy();
+    expect(screen.getByText(previous)).toBeTruthy();
+    recovery.resolve(Response.json(live));
+    await screen.findByText(confirmed);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(previous)).toBeNull();
+    expect(screen.queryByText(refreshing)).toBeNull();
+  } finally {
+    dispose();
   }
 });
