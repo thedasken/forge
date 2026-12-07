@@ -10,5 +10,5 @@
     "verbatimModuleSyntax": true,
     "noEmit": true
   },
-  "include": ["tooling/**/*.ts"]
+  "include": ["tooling/**/*.ts", "spikes/fastify/**/*.ts"]
 }
