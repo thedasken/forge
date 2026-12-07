@@ -1,7 +1,7 @@
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS toolchain
-RUN npm install --global --ignore-scripts pnpm@12.26.0 \
-    && mkdir /node-runtime \
-    && cp -L /usr/lib/*-linux-gnu/libatomic.so.1 /node-runtime/
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS node-runtime
+
+FROM node-runtime AS toolchain
+RUN npm install --global --ignore-scripts pnpm@12.26.0
 WORKDIR /app
 
 FROM toolchain AS workspace
@@ -28,20 +28,16 @@ RUN pnpm install --prod --frozen-lockfile \
     && printf '{"type":"module"}\n' > apps/api/package.json \
     && printf '{"type":"module","exports":"./dist/index.js"}\n' > packages/contracts/package.json
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS api
+FROM node-runtime AS api
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
-COPY --from=toolchain /usr/local/bin/node /usr/local/bin/node
-COPY --from=toolchain /usr/local/LICENSE /usr/local/share/licenses/node/LICENSE
-COPY --from=toolchain /usr/share/doc/libatomic1/copyright /usr/local/share/licenses/libatomic1/copyright
-COPY --from=toolchain /node-runtime/libatomic.so.1 /usr/lib/libatomic.so.1
 COPY --from=api-deps /app/node_modules /app/node_modules
 COPY --from=api-deps /app/apps/api /app/apps/api
 COPY --from=api-deps /app/packages/contracts /app/packages/contracts
 COPY --from=api-build /app/apps/api/dist ./dist
 COPY --from=api-build /app/apps/api/drizzle ./drizzle
 COPY --from=api-build /app/packages/contracts/dist /app/packages/contracts/dist
-USER 1000:1000
+USER node
 CMD ["node", "dist/server.js"]
 
 FROM workspace AS web-build

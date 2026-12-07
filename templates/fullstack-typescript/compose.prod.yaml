@@ -6,6 +6,11 @@ x-database-credentials: &database-credentials
 x-api-image: &api-image
   image: ${COMPOSE_PROJECT_NAME}-api:production
 
+x-app-security: &app-security
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   postgres:
     image: postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -23,7 +28,7 @@ services:
       retries: 20
 
   migrate:
-    <<: *api-image
+    <<: [*api-image, *app-security]
     pull_policy: never
     command: ["node", "dist/platform/database/migrate.js"]
     environment:
@@ -36,7 +41,7 @@ services:
     stop_grace_period: 40s
 
   api:
-    <<: *api-image
+    <<: [*api-image, *app-security]
     build:
       context: .
       target: api
@@ -67,6 +72,9 @@ services:
       retries: 20
 
   frontend:
+    <<: *app-security
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     build:
       context: .
       target: frontend

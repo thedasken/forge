@@ -25,6 +25,9 @@ export interface AppDependencies extends HealthDependencies {
 export function buildApp(config: ApiConfig, dependencies: AppDependencies) {
   const app = Fastify({
     logger: { level: config.LOG_LEVEL },
+    // Keep aligned with Nginx's client_max_body_size.
+    bodyLimit: 1024 * 1024,
+    trustProxy: false,
     frameworkErrors: sendHttpError,
   });
   app.setValidatorCompiler(validatorCompiler);

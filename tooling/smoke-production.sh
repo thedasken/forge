@@ -43,9 +43,10 @@ if [[ $(copier --version) != 'copier 9.19.1' ]]; then
   exit 1
 fi
 
+echo "Using the checkout's shell runner with template and browser helper from $revision"
+git -C "$root" show "$revision:tooling/smoke-production-browser.mjs" >"$scratch/browser.mjs"
 npm install --prefix "$scratch" --no-audit --no-fund --save-exact playwright@1.65.2
 "$scratch/node_modules/.bin/playwright" install chromium
-cp "$root/tooling/smoke-production-browser.mjs" "$scratch/browser.mjs"
 
 verify() (
   set -E
@@ -94,6 +95,22 @@ verify() (
   done
   test "$(compose exec -T api id -u)" = 1000
   test "$(compose exec -T frontend id -u)" != 0
+  test "$(docker inspect --format '{{.Config.User}}' "$migration_id")" = node
+  for container in "$api_id" "$migration_id" "$frontend_id"; do
+    test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}/{{json .HostConfig.CapDrop}}/{{json .HostConfig.SecurityOpt}}' "$container")" = 'true/["ALL"]/["no-new-privileges:true"]'
+  done
+  for service in api frontend; do
+    compose exec -T "$service" sh -ec '
+      grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/1/status
+      grep -Eq "^CapEff:[[:space:]]+0+$" /proc/1/status
+    '
+  done
+  compose exec -T frontend sh -ec '
+    grep -Eq "^[^ ]+ /tmp tmpfs rw,nosuid,nodev,noexec," /proc/mounts
+    test -s /tmp/nginx.pid
+    test -w /tmp/nginx-client
+    test -w /tmp/nginx-proxy
+  '
 
   compose exec -T api node --input-type=module -e '
     import assert from "node:assert/strict";
@@ -118,7 +135,9 @@ verify() (
     ' sh "$marker"
   done
   compose exec -T api sh -ec '
-    for tool in pnpm npm npx tsc; do
+    test "$(node --version)" = v26.14.0
+    command -v npm >/dev/null
+    for tool in pnpm tsc; do
       if command -v "$tool"; then exit 1; fi
     done
     test ! -e src
@@ -144,6 +163,14 @@ verify() (
   ledger=$(sql 'SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id')
   compose run --rm --no-deps migrate
   test "$(sql 'SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id')" = "$ledger"
+
+  # Exercise Nginx body buffering and the boundary shared with Fastify.
+  node -e 'const json = JSON.stringify({ title: "" }); process.stdout.write(json.padEnd(1024 * 1024))' >"$scratch/request.json"
+  local at_limit=404
+  if [[ $enabled == true ]]; then at_limit=400; fi
+  request "$at_limit" /api/tasks -H 'content-type: application/json' --data-binary @"$scratch/request.json"
+  printf ' ' >>"$scratch/request.json"
+  request 413 /api/tasks -H 'content-type: application/json' --data-binary @"$scratch/request.json"
 
   local task_id
   if [[ $enabled == true ]]; then
@@ -175,6 +202,16 @@ verify() (
   compose stop api
   test "$(docker inspect --format '{{.State.ExitCode}}' "$api_id")" = 0
   test "$(sql "$sessions_query")" = 0
+  # A stopped upstream returns a gateway error while the SPA remains available.
+  local gateway_status
+  gateway_status=$(curl --silent --show-error --max-time 8 --output /dev/null \
+    --write-out '%{http_code}' "$origin/api/health/live")
+  case "$gateway_status" in
+    502|504) echo "Stopped API returned $gateway_status through Nginx for $variant" ;;
+    *) echo "Expected a gateway error, got $gateway_status" >&2; return 1 ;;
+  esac
+  request 200 /health
+
   # Recreate API while Nginx keeps running to test Docker DNS re-resolution.
   compose up -d --no-deps --force-recreate api
   wait_ready
