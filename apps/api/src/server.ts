@@ -1,5 +1,7 @@
 import { type AppDependencies, buildApp } from "./app.js";
 import { type ApiConfig, loadConfig } from "./platform/config.js";
+import { loadDatabaseConfig } from "./platform/database/config.js";
+import { createDatabase } from "./platform/database/database.js";
 
 export async function startServer(
   config: ApiConfig,
@@ -67,9 +69,9 @@ export async function startServer(
 
 if (import.meta.main) {
   try {
-    await startServer(loadConfig(process.env), {
-      checkReadiness: async () => true,
-    });
+    const config = loadConfig(process.env);
+    const database = createDatabase(loadDatabaseConfig(process.env));
+    await startServer(config, database);
   } catch (error) {
     console.error(
       error instanceof Error ? error.message : "API startup failed",
