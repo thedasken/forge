@@ -9,7 +9,9 @@
   },
   "scripts": {
     "lint": "biome check .",
-    "typecheck": "tsc --project tsconfig.json && pnpm --recursive run typecheck"
+    "typecheck": "tsc --project tsconfig.json && pnpm --recursive run typecheck",
+    "contracts:generate": "pnpm --filter @forge/api contracts:export && pnpm --filter @forge/client generate",
+    "contracts:check": "node tooling/check-contracts.mjs && pnpm contracts:generate && node tooling/check-contracts.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

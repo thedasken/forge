@@ -73,3 +73,52 @@ The integration suite requires Docker with Compose. It creates a separate
 Compose project with generated test credentials, a random loopback port and
 its own volume, then removes the project and volume. The development database
 can stay running while the suite runs.
+
+## HTTP contracts and generated client
+
+`packages/contracts` owns the Zod wire schemas and inferred TypeScript types.
+Declare them on Fastify routes with explicit operation IDs and response status
+codes so validation, serialization and OpenAPI use the same source. Keep
+domain entities and database rows outside the HTTP schemas.
+
+```sh
+pnpm contracts:generate
+pnpm contracts:check
+pnpm --filter @forge/client test
+```
+
+Generation boots the Fastify application through `ready()` with an injected
+readiness probe. It exports OpenAPI 3.1 and runs Orval without a listening
+server or database connection. Commit changes to the OpenAPI and client files
+in `packages/client/generated` and `packages/client/test/generated` together
+with their inputs. Edit the route schemas or generator configuration to change
+the output. The consistency check compares generated directories against the
+current commit before and after regeneration.
+
+`@forge/client` exports same-origin `/api` request functions and TanStack
+Query hooks and options. Success resolves with the parsed JSON body. Empty
+204 and 205 responses and HEAD responses resolve with `undefined`. Every
+non-2xx response rejects so generated queries and mutations enter their error
+state after any configured retries. `ForgeRequestError` from
+`@forge/client/errors` exposes a discriminated `failure` with these variants.
+
+- `http` retains the status and includes a code when the body matches the
+  shared error schema. Recognized codes use fixed public messages. Unknown
+  codes, malformed bodies and unexpected response formats use a generic
+  message. Readiness HTTP 503 still sends `{"status":"unavailable"}` and
+  reaches consumers as an HTTP error with status 503 and no code.
+- `network` covers fetch rejections with a fixed message.
+- `invalid-response` retains the status when successful JSON cannot be read.
+
+Fetch uses manual redirect handling, so redirects reject as HTTP failures.
+Browsers can conceal the redirect status and return status 0. The transport
+never exposes raw error payloads or fetch exceptions. Successful JSON is typed
+from OpenAPI, with runtime shape enforcement on the server.
+
+OpenAPI describes wire shapes and representable constraints. It cannot run
+normalization, coercion or custom Zod refinements. The test mutation shows
+this difference. OpenAPI includes `minLength: 1`, while the runtime trims
+first and therefore rejects whitespace-only input. Likewise, an OpenAPI
+default can describe a value but cannot apply it. Some Zod constructs can
+produce unconstrained schemas during conversion. Check the generated document
+and cover any runtime-only rules with route tests.

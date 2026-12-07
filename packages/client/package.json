@@ -1,0 +1,25 @@
+{
+  "name": "@forge/client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./generated/client.ts",
+    "./errors": "./src/transport.ts"
+  },
+  "scripts": {
+    "generate": "orval --config orval.config.mjs && biome format --write generated/openapi.json test/generated/openapi.json",
+    "test": "tsx --test test/client.test.ts",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@forge/contracts": "workspace:*",
+    "@tanstack/react-query": "5.108.6",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "orval": "8.52.0",
+    "tsx": "4.23.15"
+  }
+}

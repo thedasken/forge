@@ -1,10 +1,16 @@
+import swagger from "@fastify/swagger";
 import Fastify from "fastify";
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from "fastify-type-provider-zod";
 import {
   type HealthDependencies,
   healthRoutes,
 } from "./modules/health/index.js";
 import type { ApiConfig } from "./platform/config.js";
-import { sendHttpError } from "./platform/http/errors.js";
+import { publicHttpError, sendHttpError } from "./platform/http/errors.js";
 
 export interface AppDependencies extends HealthDependencies {
   closeResources?: () => Promise<void>;
@@ -15,9 +21,18 @@ export function buildApp(config: ApiConfig, dependencies: AppDependencies) {
     logger: { level: config.LOG_LEVEL },
     frameworkErrors: sendHttpError,
   });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.register(swagger, {
+    openapi: {
+      openapi: "3.1.0",
+      info: { title: "Forge API", version: "0.1.0" },
+    },
+    transform: jsonSchemaTransform,
+  });
   app.setErrorHandler(sendHttpError);
   app.setNotFoundHandler((_request, reply) =>
-    reply.code(404).send({ code: "NOT_FOUND", message: "Route not found" }),
+    reply.code(404).send(publicHttpError("NOT_FOUND")),
   );
 
   const { checkReadiness, closeResources } = dependencies;
