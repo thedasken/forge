@@ -3,6 +3,11 @@
     "target": "ES2024",
     "module": "NodeNext",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
     "noEmit": true
   },
   "include": ["tooling/**/*.ts"]
