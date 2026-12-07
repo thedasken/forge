@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
+import {
+  healthOkResponse,
+  healthUnavailableResponse,
+  httpErrorResponse,
+} from "@forge/contracts";
+import type { OpenAPIV3_1 } from "openapi-types";
 import { test, vi } from "vitest";
+import { z } from "zod";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./platform/config.js";
 
@@ -47,11 +54,7 @@ test("maps framework and handler errors to stable public responses", async ({
       {
         bodyLimit: 64,
         schema: {
-          body: {
-            type: "object",
-            required: ["value"],
-            properties: { value: { type: "string" } },
-          },
+          body: z.object({ value: z.string() }),
         },
       },
       async () => {
@@ -119,6 +122,60 @@ test("maps framework and handler errors to stable public responses", async ({
       payload,
     });
     assert.equal(response.statusCode, status, response.body);
-    assert.deepEqual(response.json(), { code, message });
+    assert.deepEqual(httpErrorResponse.parse(response.json()), {
+      code,
+      message,
+    });
+  }
+});
+
+test("documents the statuses and JSON schemas served by production health routes", async ({
+  onTestFinished,
+}) => {
+  const checkReadiness = vi.fn(async () => true).mockResolvedValueOnce(false);
+  const app = buildApp(config, { checkReadiness });
+  onTestFinished(() => app.close());
+  await app.ready();
+
+  const document = app.swagger();
+  assert.ok("openapi" in document);
+  assert.equal(document.openapi, "3.1.0");
+  const { paths } = document as OpenAPIV3_1.Document;
+  assert.deepEqual(Object.keys(paths ?? {}).sort(), [
+    "/api/health/live",
+    "/api/health/ready",
+  ]);
+
+  for (const [path, status, schema] of [
+    ["/api/health/live", 200, healthOkResponse],
+    ["/api/health/ready", 503, healthUnavailableResponse],
+    ["/api/health/ready", 200, healthOkResponse],
+  ] as const) {
+    const response = await app.inject(path);
+    assert.equal(response.statusCode, status);
+    const responses: OpenAPIV3_1.ResponsesObject | undefined =
+      paths?.[path]?.get?.responses;
+    assert.deepEqual(
+      Object.keys(responses ?? {}),
+      path.endsWith("/live") ? ["200", "500"] : ["200", "500", "503"],
+    );
+    const documented = responses?.[status];
+    assert.ok(documented && "content" in documented);
+    const wireSchema = documented.content?.["application/json"]?.schema;
+    assert.ok(wireSchema && !("$ref" in wireSchema));
+    assert.deepEqual(wireSchema.required, ["status"]);
+    assert.equal(wireSchema.additionalProperties, false);
+    assert.deepEqual(wireSchema.properties?.status, {
+      type: "string",
+      enum: [schema.parse(response.json()).status],
+    });
+    const internalError = responses?.[500];
+    assert.ok(internalError && "content" in internalError);
+    const { $schema: _dialect, ...errorSchema } =
+      z.toJSONSchema(httpErrorResponse);
+    assert.deepEqual(
+      internalError.content?.["application/json"]?.schema,
+      errorSchema,
+    );
   }
 });
