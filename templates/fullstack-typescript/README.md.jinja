@@ -1,0 +1,82 @@
+# {{ project_name }}
+
+A fullstack TypeScript application with a Fastify API, PostgreSQL and a React frontend.
+See [architecture](ARCHITECTURE.md) and [coding conventions](CONVENTIONS.md).
+
+## Install and initialize Git
+
+Use Node.js 26.14.0 (`nvm use` if you use nvm), pnpm 12.26.0
+(`npm install --global pnpm@12.26.0`), Git and Docker with Compose.
+
+```sh
+git init -b main
+git add .
+git commit -m "Initialize {{ project_name }}"
+pnpm install --frozen-lockfile
+```
+
+Commit `.copier-answers.yml` to preserve the template origin, revision and
+generation settings. Keep secrets in local environment files.
+
+## Start PostgreSQL and the API
+
+Copy `apps/api/.env.example` to `apps/api/.env` and set
+`POSTGRES_DB` and `POSTGRES_USER` to names for your local database and role.
+Set `POSTGRES_PASSWORD` to a local password, for example one created with
+`openssl rand -hex 24`. Adjust `POSTGRES_PORT` if 5432 is already in use.
+
+```sh
+docker compose --env-file apps/api/.env up -d --wait
+pnpm --filter @forge/api db:migrate
+pnpm --filter @forge/api start
+```
+
+Compose exposes PostgreSQL on loopback and stores its data in a named volume.
+The API listens at `http://127.0.0.1:3000` by default. Check
+`/api/health/live` for liveness and `/api/health/ready` for database readiness.
+
+After changing registered tables, run `pnpm --filter @forge/api db:generate`
+and commit the generated SQL and metadata in `apps/api/drizzle`. Run
+`db:migrate` explicitly when starting with a new database or after adding
+migrations. Repeating it skips migrations already recorded in the ledger.
+{% if include_example %}
+The initial migration creates the example table and index.
+{% else %}
+The foundation starts with an empty migration journal. Add your first table to
+the schema entry point when you need an application migration.
+{% endif %}
+
+## Start the frontend
+
+In another terminal, run `pnpm --filter @forge/web dev` and open the URL Vite
+prints. **API health** navigates to `/health`. Vite forwards same-origin
+`/api` calls to the API. Set `FORGE_API_ORIGIN` before starting Vite if the API
+uses a different address.
+
+{% if include_example %}
+Open **Tasks** to create, edit, complete and delete records in PostgreSQL.
+The example has no authentication and is intended for local use.
+
+{% endif %}
+## Checks
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm --filter @forge/api test:integration
+pnpm build
+pnpm contracts:check
+```
+
+The integration suite uses an isolated PostgreSQL Compose project, random
+credentials and port, and its own volume. It cleans up the project and volume
+on exit. The development database can keep running.
+
+Run `pnpm contracts:generate` after changing route schemas. It exports OpenAPI
+and runs Orval offline without a listening API or database. Commit generated
+files with the corresponding source changes. The consistency check compares
+generated files to the current commit before and after regeneration.
+
+Use `pnpm --filter @forge/web preview` to serve the production frontend build
+locally with the same API proxy settings.

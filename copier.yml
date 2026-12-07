@@ -1,0 +1,37 @@
+_min_copier_version: 9.19.1
+_subdirectory: templates/fullstack-typescript
+_envops:
+  keep_trailing_newline: true
+  trim_blocks: true
+  lstrip_blocks: true
+_exclude:
+  - .git
+  - node_modules/
+  - dist/
+  - "*.tsbuildinfo"
+  - .env
+  - .env.*
+  - "!.env.example"
+  - |
+    {% if not include_example %}
+    /apps/api/src/modules/tasks
+    /apps/api/drizzle/0000_tasks.sql
+    /apps/api/drizzle/meta/0000_snapshot.json
+    /apps/web/src/features/tasks
+    /apps/web/test/tasks.test.tsx
+    /packages/contracts/src/tasks.ts
+    {% endif %}
+
+project_name:
+  type: str
+  help: Application name (for example, acme-app)
+  validator: >-
+    {% if not (project_name | regex_search('\\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\\Z'))
+       or project_name | length > 48 %}
+    Use 1–48 lowercase letters, digits and single hyphens, starting with a letter
+    and ending with a letter or digit.
+    {% endif %}
+include_example:
+  type: bool
+  help: Include the Tasks CRUD example?
+  default: false
