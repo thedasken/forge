@@ -20,7 +20,7 @@ generation settings. Keep secrets in local environment files.
 
 ## Start PostgreSQL and the API
 
-Copy `apps/api/.env.example` to `apps/api/.env` and set
+Create `apps/api/.env` from the checked-in example and set
 `POSTGRES_DB` and `POSTGRES_USER` to names for your local database and role.
 Set `POSTGRES_PASSWORD` to a local password, for example one created with
 `openssl rand -hex 24`. Adjust `POSTGRES_PORT` if 5432 is already in use.
@@ -58,7 +58,7 @@ Open **Tasks** to create, edit, complete and delete records in PostgreSQL.
 The example has no authentication and is intended for local use.
 
 {% endif %}
-## Checks
+## Checks and dependency updates
 
 ```sh
 pnpm lint
@@ -80,6 +80,14 @@ generated files to the current commit before and after regeneration.
 
 Use `pnpm --filter @forge/web preview` to serve the production frontend build
 locally with the same API proxy settings.
+
+The included `renovate.json` manages this repository independently. Review
+exact dependency pins, the shared lockfile and Docker tag and digest changes
+with the checks above. Keep Node's `.nvmrc`, manifest and image tag aligned,
+and pnpm's manifest and Dockerfile pins aligned. Update version references
+in documentation, the Biome schema URL and any pnpm build approvals as needed.
+Run `pnpm contracts:generate` and commit changed artifacts before running
+`pnpm contracts:check`. The app owns these artifacts after generation.
 
 ## Deploy with Docker Compose
 

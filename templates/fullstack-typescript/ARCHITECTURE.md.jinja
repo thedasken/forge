@@ -1,6 +1,7 @@
 # Architecture
 
-Workspace: `apps/api`, `apps/web`, `packages/contracts`, root workspace/config/Compose/README. API separates `app.ts` (factory) from `server.ts` (listen and shutdown). Each module contains `domain`, `application` (ports/use cases), `infrastructure` (Drizzle adapter/schema), `interface/http`, and `index.ts` public composition/API. Platform code handles config, DB and HTTP errors.
+The workspace contains `apps/api`, `apps/web`, `packages/contracts` and
+`packages/client`. The client package owns the generated API client and its Fetch transport. API separates `app.ts` (factory) from `server.ts` (listen and shutdown). Each module contains `domain`, `application` (ports/use cases), `infrastructure` (Drizzle adapter/schema), `interface/http`, and `index.ts` public composition/API. Platform code handles config, DB and HTTP errors.
 
 Dependency rules: domain imports no framework; application depends on domain and its own ports; adapters depend inward; composition root wires dependencies. Cross-module calls only through public application interfaces; no cross-module table access or deep imports. Fastify encapsulation is not a substitute for these rules. Use explicit transactions when a use case needs atomicity; no generic abstractions without a concrete need.
 
