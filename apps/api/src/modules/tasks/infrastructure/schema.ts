@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   pgTable,
   timestamp,
@@ -23,6 +25,11 @@ export const tasksTable = pgTable(
     }).notNull(),
   },
   (table) => [
+    check("tasks_title_non_blank", sql`${table.title} ~ '[^[:space:]]'`),
+    check(
+      "tasks_updated_at_gte_created_at",
+      sql`${table.updatedAt} >= ${table.createdAt}`,
+    ),
     index("tasks_created_at_id_idx").on(table.createdAt.desc(), table.id.asc()),
   ],
 );

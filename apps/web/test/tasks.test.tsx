@@ -5,7 +5,13 @@ import {
   updateTaskRequest,
 } from "@forge/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
@@ -119,34 +125,64 @@ test("validates, creates, edits and confirms deletion through generated hooks", 
   expect(reads).toBe(2);
 
   const detail = getGetTaskQueryKey(example.id);
-  const otherPage = getListTasksQueryKey({ offset: 20 });
+  const otherPage = getListTasksQueryKey({ limit: 20, offset: 20 });
   client.setQueryData(detail, example);
   client.setQueryData(otherPage, { items: [], hasMore: false });
   await user.click(screen.getByRole("button", { name: "Edit Ship Forge" }));
   const editTitle = screen.getByRole("textbox", { name: "Title" });
   expect(document.activeElement).toBe(editTitle);
+  expect(
+    screen.getByRole("button", { name: "Save changes" }).matches(":disabled"),
+  ).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(patches).toEqual([]);
+
+  await user.type(editTitle, "  ");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Save changes" }).matches(":disabled"),
+    ).toBe(false),
+  );
+  expect(patches).toEqual([]);
+
   await user.clear(editTitle);
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByRole("alert");
   expect(patches).toHaveLength(0);
   await user.type(editTitle, "Review Forge");
-  await user.click(screen.getByRole("checkbox", { name: "Completed" }));
+  // Simulate another writer completing the task while this title edit is open.
+  task = { ...example, completed: true };
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Review Forge");
   expect(screen.getByText("Task updated.")).toBeTruthy();
-  expect(patches).toEqual([{ title: "Review Forge", completed: true }]);
+  expect(patches).toEqual([{ title: "Review Forge" }]);
+  expect(within(screen.getByRole("list")).getByText("Completed")).toBeTruthy();
   expect(client.getQueryState(detail)?.isInvalidated).toBe(true);
   expect(client.getQueryState(otherPage)?.isInvalidated).toBe(true);
   expect(reads).toBe(3);
 
-  await user.click(screen.getByRole("button", { name: "Delete Review Forge" }));
+  await user.click(screen.getByRole("button", { name: "Edit Review Forge" }));
+  await user.click(screen.getByRole("checkbox", { name: "Completed" }));
+  // A concurrent rename must survive a completion-only edit.
+  task = { ...example, title: "Rename from another session", completed: true };
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Rename from another session");
+  expect(screen.getByText("Incomplete")).toBeTruthy();
+  expect(patches).toEqual([{ title: "Review Forge" }, { completed: false }]);
+
+  await user.click(
+    screen.getByRole("button", { name: "Delete Rename from another session" }),
+  );
   expect(deletes).toBe(0);
   const cancel = screen.getByRole("button", { name: "Cancel deletion" });
   expect(document.activeElement).toBe(cancel);
   await user.click(cancel);
   expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull();
   expect(deletes).toBe(0);
-  await user.click(screen.getByRole("button", { name: "Delete Review Forge" }));
+  await user.click(
+    screen.getByRole("button", { name: "Delete Rename from another session" }),
+  );
   await user.dblClick(screen.getByRole("button", { name: "Confirm deletion" }));
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Deleting…" })
@@ -156,7 +192,7 @@ test("validates, creates, edits and confirms deletion through generated hooks", 
   deleting.resolve();
   await screen.findByText(/No tasks yet/);
   expect(screen.getByText("Task deleted.")).toBeTruthy();
-  expect(reads).toBe(4);
+  expect(reads).toBe(5);
 });
 
 test("retries list and mutation errors and keeps tasks visible during a background refresh", async ({
@@ -225,4 +261,104 @@ test("retries list and mutation errors and keeps tasks visible during a backgrou
   await screen.findByText("Try again");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(title.value).toBe("");
+});
+
+test("navigates list pages, invalidates the previous page after an edit and returns after deleting the last row", async ({
+  onTestFinished,
+}) => {
+  const firstPage = Array.from({ length: 20 }, (_, index) => ({
+    ...example,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    title: `First page task ${index + 1}`,
+  }));
+  let lastTask: typeof example | undefined = {
+    ...example,
+    title: "Only task on page two",
+  };
+  let failDelete = true;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+    const request = new Request(
+      new URL(String(url), "http://forge.test"),
+      init,
+    );
+    if (request.method === "GET") {
+      const offset = new URL(request.url).searchParams.get("offset");
+      expect(new URL(request.url).searchParams.get("limit")).toBe("20");
+      expect(["0", "20"]).toContain(offset);
+      return Response.json(
+        offset === "0"
+          ? { items: firstPage, hasMore: lastTask !== undefined }
+          : { items: lastTask ? [lastTask] : [], hasMore: false },
+      );
+    }
+    expect(new URL(request.url).pathname).toBe(`/api/tasks/${example.id}`);
+    if (request.method === "PATCH") {
+      lastTask = taskResponse.parse({
+        ...lastTask,
+        ...updateTaskRequest.parse(await request.json()),
+      });
+      return Response.json(lastTask);
+    }
+    expect(request.method).toBe("DELETE");
+    if (failDelete) {
+      failDelete = false;
+      return Response.json(
+        { code: "INTERNAL_ERROR", message: "Private detail" },
+        { status: 500 },
+      );
+    }
+    lastTask = undefined;
+    return new Response(null, { status: 204 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const user = userEvent.setup();
+  const { client, dispose } = renderTasks();
+  onTestFinished(dispose);
+
+  const firstPageKey = getListTasksQueryKey({ limit: 20, offset: 0 });
+  await screen.findByText("First page task 20");
+  expect(
+    screen.getByRole("button", { name: "Previous" }).matches(":disabled"),
+  ).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByText("Only task on page two");
+  expect(screen.getByText("Page 2")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Next" }).matches(":disabled"),
+  ).toBe(true);
+  expect(screen.queryByText("First page task 20")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Previous" }));
+  await screen.findByText("First page task 20");
+  expect(screen.getByText("Page 1")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Edit Only task on page two" }),
+  );
+
+  await user.click(screen.getByRole("checkbox", { name: "Completed" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Task updated.");
+  await within(screen.getByRole("list")).findByText("Completed");
+  expect(client.getQueryState(firstPageKey)?.isInvalidated).toBe(true);
+  expect(screen.getByText("Page 2")).toBeTruthy();
+
+  await user.click(
+    screen.getByRole("button", { name: "Delete Only task on page two" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Could not delete task.",
+  );
+  expect(screen.getByText("Page 2")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+  await screen.findByText("Task deleted.");
+  await screen.findByText("First page task 20");
+  await waitFor(() =>
+    expect(client.getQueryState(firstPageKey)?.data).toEqual({
+      items: firstPage,
+      hasMore: false,
+    }),
+  );
+  expect(screen.queryByRole("navigation", { name: "Task pages" })).toBeNull();
+  expect(screen.queryByText("Only task on page two")).toBeNull();
 });

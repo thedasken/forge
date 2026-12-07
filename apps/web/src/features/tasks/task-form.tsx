@@ -1,12 +1,11 @@
-import { createTaskRequest, updateTaskRequest } from "@forge/contracts";
+import { createTaskRequest } from "@forge/contracts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 
-type TaskDraft = z.output<typeof createTaskRequest>;
-const editTaskForm = createTaskRequest.and(updateTaskRequest);
+export type TaskDraft = z.output<typeof createTaskRequest>;
 
 interface TaskFormProps {
   initial?: TaskDraft;
@@ -26,13 +25,13 @@ export function TaskForm({
   const editing = initial !== undefined;
   const { register, handleSubmit, reset, setFocus, formState } =
     useForm<TaskDraft>({
-      resolver: zodResolver(editing ? editTaskForm : createTaskRequest),
+      resolver: zodResolver(createTaskRequest),
       defaultValues: {
         title: initial?.title ?? "",
         completed: initial?.completed ?? false,
       },
     });
-  const { errors, isSubmitting } = formState;
+  const { errors, isDirty, isSubmitting } = formState;
 
   useEffect(() => {
     if (editing) setFocus("title");
@@ -74,7 +73,7 @@ export function TaskForm({
           Completed
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit">
+          <Button type="submit" disabled={editing && !isDirty}>
             {isSubmitting ? "Saving…" : editing ? "Save changes" : "Add task"}
           </Button>
           {editing && (

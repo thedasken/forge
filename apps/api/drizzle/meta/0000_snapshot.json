@@ -1,5 +1,5 @@
 {
-  "id": "a60ccaa7-21c4-4b59-b4ea-f160200078a0",
+  "id": "ce81c86b-6a40-4d5a-8443-f6aaf4ac8ad2",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -67,7 +67,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "tasks_title_non_blank": {
+          "name": "tasks_title_non_blank",
+          "value": "\"tasks\".\"title\" ~ '[^[:space:]]'"
+        },
+        "tasks_updated_at_gte_created_at": {
+          "name": "tasks_updated_at_gte_created_at",
+          "value": "\"tasks\".\"updated_at\" >= \"tasks\".\"created_at\""
+        }
+      },
       "isRLSEnabled": false
     }
   },

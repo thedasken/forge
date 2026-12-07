@@ -8,10 +8,12 @@ import {
   useUpdateTask,
 } from "@forge/client";
 import { ForgeRequestError } from "@forge/client/errors";
+import { updateTaskRequest } from "@forge/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { TaskForm } from "./task-form";
+import { type TaskDraft, TaskForm } from "./task-form";
+import { TaskList } from "./task-list";
 
 const pageSize = 20;
 type Task = ListTasks200ItemsItem;
@@ -25,9 +27,6 @@ export function TasksPage() {
   const [notice, setNotice] = useState("");
   const locked = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusCancel = useCallback((button: HTMLButtonElement | null) => {
-    button?.focus();
-  }, []);
   const queryClient = useQueryClient();
 
   const list = useListTasks({ limit: pageSize, offset });
@@ -90,6 +89,45 @@ export function TasksPage() {
     }
   }
 
+  async function saveTask({ title, completed = false }: TaskDraft) {
+    if (!editing) {
+      return mutate("create", () =>
+        create.mutateAsync({ data: { title, completed } }),
+      );
+    }
+
+    // Compare the normalized form output with the snapshot taken when editing began.
+    const changes = {
+      ...(title !== editing.title && { title }),
+      ...(completed !== editing.completed && { completed }),
+    };
+    if (Object.keys(changes).length === 0) {
+      setNotice("No changes to save.");
+      setMutationError("");
+      return false;
+    }
+    const result = updateTaskRequest.safeParse(changes);
+    if (!result.success) {
+      setMutationError(
+        result.error.issues[0]?.message ?? "Invalid task changes.",
+      );
+      return false;
+    }
+    const data = {
+      ...(result.data.title !== undefined && {
+        title: result.data.title,
+      }),
+      ...(result.data.completed !== undefined && {
+        completed: result.data.completed,
+      }),
+    };
+    return mutate(
+      "edit",
+      () => update.mutateAsync({ id: editing.id, data }),
+      editing.id,
+    );
+  }
+
   return (
     <>
       <h1
@@ -114,16 +152,7 @@ export function TasksPage() {
             select();
             heading.current?.focus();
           }}
-          onSave={({ title, completed = false }) => {
-            const data = { title, completed };
-            return editing
-              ? mutate(
-                  "edit",
-                  () => update.mutateAsync({ id: editing.id, data }),
-                  editing.id,
-                )
-              : mutate("create", () => create.mutateAsync({ data }));
-          }}
+          onSave={saveTask}
         />
         {mutationError && selection?.action !== "delete" && (
           <p role="alert" className="mt-3 text-sm text-destructive">
@@ -169,81 +198,32 @@ export function TasksPage() {
           </p>
         )}
         {list.data && list.data.items.length > 0 && (
-          <ul className="mt-4 divide-y divide-border border-y border-border">
-            {list.data.items.map((task) => (
-              <li key={task.id} className="py-4">
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <div className="min-w-0 flex-1 wrap-anywhere">
-                    <p className="font-medium">{task.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {task.completed ? "Completed" : "Incomplete"}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={pending}
-                      aria-label={`Edit ${task.title}`}
-                      onClick={() => select({ action: "edit", task })}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={pending}
-                      aria-label={`Delete ${task.title}`}
-                      onClick={() => select({ action: "delete", task })}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-                {selection?.action === "delete" &&
-                  selection.task.id === task.id && (
-                    <div className="mt-3 space-y-3 rounded-md bg-muted p-3">
-                      <p className="text-sm wrap-anywhere">
-                        Delete “{task.title}”?
-                      </p>
-                      {mutationError && (
-                        <p role="alert" className="text-sm text-destructive">
-                          {mutationError}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          ref={focusCancel}
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() => {
-                            select();
-                            heading.current?.focus();
-                          }}
-                        >
-                          Cancel deletion
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          disabled={pending}
-                          onClick={() =>
-                            void mutate(
-                              "delete",
-                              () => remove.mutateAsync({ id: task.id }),
-                              task.id,
-                            )
-                          }
-                        >
-                          {pending ? "Deleting…" : "Confirm deletion"}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-              </li>
-            ))}
-          </ul>
+          <TaskList
+            tasks={list.data.items}
+            pending={pending}
+            confirmation={
+              selection?.action === "delete"
+                ? {
+                    id: selection.task.id,
+                    error: mutationError,
+                    cancel: () => {
+                      select();
+                      heading.current?.focus();
+                    },
+                    confirm: () => {
+                      const { id } = selection.task;
+                      void mutate(
+                        "delete",
+                        () => remove.mutateAsync({ id }),
+                        id,
+                      );
+                    },
+                  }
+                : undefined
+            }
+            onEdit={(task) => select({ action: "edit", task })}
+            onDelete={(task) => select({ action: "delete", task })}
+          />
         )}
         {(offset > 0 || list.data?.hasMore) && (
           <nav

@@ -92,11 +92,35 @@ test("fresh startup creates no schema and migrations run safely twice", async ({
   assert.equal((await app.inject("/api/health/ready")).statusCode, 200);
 });
 
+test("the Tasks migration rejects invalid direct writes with named constraints", async ({
+  onTestFinished,
+}) => {
+  await migrateDatabase(config);
+  const database = createDatabase(config);
+  onTestFinished(() => database.closeResources());
+
+  const insert = (title: string, updatedAt: string) =>
+    database.db.execute(sql`
+    insert into tasks (id, title, created_at, updated_at)
+    values (${randomUUID()}, ${title}, '2026-01-02T00:00:00Z', ${updatedAt}::timestamptz)
+  `);
+  for (const title of ["", " \t\n "]) {
+    await expect(insert(title, "2026-01-02T00:00:00Z")).rejects.toMatchObject({
+      cause: { code: "23514", constraint: "tasks_title_non_blank" },
+    });
+  }
+  await expect(
+    insert("Valid title", "2026-01-01T00:00:00Z"),
+  ).rejects.toMatchObject({
+    cause: { code: "23514", constraint: "tasks_updated_at_gte_created_at" },
+  });
+});
+
 test("persists Tasks CRUD and deterministic pages across API restarts", async ({
   onTestFinished,
 }) => {
   async function start() {
-    const database = createDatabase(config);
+    const database = createDatabase({ ...config, max: 2 });
     const app = await startServer(appConfig, {
       ...database,
       tasks: createTasks(drizzleTaskRepository(database.db)),

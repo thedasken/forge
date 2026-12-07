@@ -59,6 +59,12 @@ contracts file. Registration in the API and web shells, schema
 aggregation, migration artifacts and generated contracts are the
 integration points for T07.
 
+The `tasks_title_non_blank` check requires at least one character outside
+PostgreSQL's POSIX whitespace class. JavaScript's `trim()` in the domain
+interprets Unicode whitespace separately. The
+`tasks_updated_at_gte_created_at` check enforces timestamp order for writes
+from any database client.
+
 ## Web
 
 In `apps/web/src`, `app/` owns routes, the shell and the QueryClient.
@@ -87,7 +93,11 @@ last list during a refresh and offers retry after a list failure. The form
 retains a failed submission for manual retry. A synchronous guard and
 disabled controls keep a pending action from being submitted again. The
 delete control requires a separate inline confirmation with focus on
-Cancel.
+Cancel. The page compares validated form values with the values captured
+when editing began and validates the changed fields with
+`updateTaskRequest`. An edit only writes fields the user changed. This
+preserves concurrent changes to other fields. If two writers change the
+same field, the last write wins.
 
 Use React Hook Form with `zodResolver`. For forms that submit API data, import
 the request schema from `@forge/contracts` so validation and normalization
