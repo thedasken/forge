@@ -6,7 +6,7 @@ Execute in dependency order. The T01 decision gate is complete and Fastify is ap
 
 - [x] [T01 — Fastify spike](T01.md) — depends on T00
 
-- [ ] [T02 — API foundation](T02.md) — depends on T01 approved
+- [ ] [T02 — API foundation](T02.md) — awaiting human review. T01 approved.
 
 - [ ] [T03 — Database](T03.md) — depends on T02
 
