@@ -1,6 +1,6 @@
 # Backlog v0.1
 
-Execute in dependency order. The T01 decision gate is complete and Fastify is approved.
+All ten Foundation tickets have passed human review.
 
 - [x] [T00 — Bootstrap](T00.md) — depends on None
 
@@ -20,4 +20,4 @@ Execute in dependency order. The T01 decision gate is complete and Fastify is ap
 
 - [x] [T08 — Production deployment](T08.md) — approved for merge in PR #9.
 
-- [ ] [T09 — Release validation](T09.md) — verified on the release candidate and pending human acceptance.
+- [x] [T09 — Release validation](T09.md) — verified on the release candidate and approved for merge in PR #10.

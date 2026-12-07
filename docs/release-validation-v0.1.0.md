@@ -3,8 +3,8 @@
 Candidate `29870ffaf443ed030d20e942a50bf6abbe47c496` was verified from a clean
 checkout on Linux amd64 with Node.js 26.14.0, pnpm 12.26.0, Copier 9.19.1,
 Docker Engine 29.10.1 and Compose v5.8.1. Paths under `apps/` and `packages/`
-refer to `templates/fullstack-typescript/`. Human acceptance, tagging and
-publishing are pending.
+refer to `templates/fullstack-typescript/`. All ten Foundation tickets passed human review. Tagging and
+publication await separate approval.
 
 ## Specification traceability
 

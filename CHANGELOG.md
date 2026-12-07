@@ -2,8 +2,6 @@
 
 ## v0.1.0 — Foundation
 
-Prepared for human review.
-
 - Generate an independent fullstack TypeScript workspace with Copier. Choose
   the default minimal foundation or include a PostgreSQL-backed Tasks CRUD.
 - Develop with a Fastify modular monolith, React and Vite. Shared Zod HTTP
@@ -24,7 +22,7 @@ control, TLS, backups and credential rotation. Keep the unauthenticated Tasks
 demo private. Automated template upgrades, shared CI/CD, Kubernetes,
 authentication and the advanced verification framework are deferred.
 
-Generate after the tag becomes available on GitHub.
+Generate with Copier 9.19.1 from the v0.1.0 tag.
 
 ```sh
 copier copy --vcs-ref v0.1.0 https://github.com/thedasken/forge.git ../my-app
