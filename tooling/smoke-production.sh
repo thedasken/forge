@@ -141,7 +141,7 @@ verify() (
   done
   compose exec -T api sh -ec '
     test "$(node --version)" = v26.14.0
-    test "$(cat /proc/1/comm)" = node
+    test "$(readlink /proc/1/exe)" = "$(command -v node)"
     command -v npm >/dev/null
     for package in tsx typescript vite vitest drizzle-kit; do
       test -z "$(find /app/node_modules/.pnpm -maxdepth 1 -name "$package@*" -print)"
