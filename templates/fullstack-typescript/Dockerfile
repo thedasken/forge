@@ -32,6 +32,8 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
 COPY --from=toolchain /usr/local/bin/node /usr/local/bin/node
+COPY --from=toolchain /usr/local/LICENSE /usr/local/share/licenses/node/LICENSE
+COPY --from=toolchain /usr/share/doc/libatomic1/copyright /usr/local/share/licenses/libatomic1/copyright
 COPY --from=toolchain /node-runtime/libatomic.so.1 /usr/lib/libatomic.so.1
 COPY --from=api-deps /app/node_modules /app/node_modules
 COPY --from=api-deps /app/apps/api /app/apps/api

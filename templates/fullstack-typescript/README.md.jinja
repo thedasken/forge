@@ -80,3 +80,63 @@ generated files to the current commit before and after regeneration.
 
 Use `pnpm --filter @forge/web preview` to serve the production frontend build
 locally with the same API proxy settings.
+
+## Deploy with Docker Compose
+
+Use Docker Engine with BuildKit and the Compose plugin. Choose a stable
+production project name distinct from the one used for local development.
+Compose uses it to scope the database volume, network and API image.
+
+```sh
+cp .env.production.example .env.production
+chmod 600 .env.production
+# Fill in POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD before starting.
+docker compose -p {{ project_name }}-prod --env-file .env.production -f compose.prod.yaml config --quiet
+docker compose -p {{ project_name }}-prod --env-file .env.production -f compose.prod.yaml up -d --build --wait
+docker compose -p {{ project_name }}-prod --env-file .env.production -f compose.prod.yaml ps -a
+```
+
+Generate a unique password with a command such as `openssl rand -hex 24` and
+write it to the ignored environment file. Set `FORGE_HTTP_PORT` to an available
+host port. Production defaults to `http://127.0.0.1:8080`. Use `/health` to
+check the browser application, `/api/health/live` for API liveness and
+`/api/health/ready` for database readiness.
+
+Compose waits for PostgreSQL, runs the compiled migration command once, then
+starts the API after a successful exit. Nginx starts when the API passes its
+readiness check. Inspect a failed startup with
+`docker compose -p {{ project_name }}-prod --env-file .env.production -f compose.prod.yaml logs migrate api`.
+The migration service exits without restarting. Correct the failure and rerun
+`up -d --build --wait`. Replaying an applied migration skips it. Run a single
+deployment or migration operation at a time.
+
+These gates apply when Compose starts services. An unhealthy API can keep
+running while Docker reports it as unhealthy. During a database outage the API
+can still answer liveness requests, while readiness returns 503. Nginx keeps
+serving the SPA, and proxied requests can fail until their dependency recovers.
+Docker restarts long-running services after process exits according to their
+restart policies. Engine restarts do not replay Compose dependency gates.
+
+For updates, back up PostgreSQL and use a maintenance window when migrations
+require exclusive access or change the schema incompatibly. Stop the app before
+such a change, then rebuild and start it with the same project name.
+A regular `docker compose ... down` retains the named volume. Adding
+`--volumes` deletes its database. PostgreSQL uses the example credentials
+to initialize an empty volume. Changing the environment file alone does not
+rotate the password in an existing database.
+
+Only Nginx publishes a port, bound to host loopback. Fastify and PostgreSQL
+communicate over the Compose network. Terminate TLS at a separately managed
+reverse proxy before giving remote clients access. The example uses a single
+PostgreSQL bootstrap role for migrations and runtime access. Restrict access
+to the host, Docker daemon and runtime environment, since Docker administrators
+can inspect container credentials. Backups, credential rotation and host
+hardening are deployment responsibilities.
+{% if include_example %}
+The Tasks demonstration has no authentication or authorization. Anyone who can
+reach it can read and modify records. Keep it private and add access controls
+before exposing an application based on it.
+{% else %}
+Apply access controls and review the application's security before exposing it
+publicly.
+{% endif %}

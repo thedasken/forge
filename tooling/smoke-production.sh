@@ -110,8 +110,8 @@ verify() (
     docker image inspect "$image" >"$scratch/image-inspect"
     docker history --no-trunc "$image" >>"$scratch/image-inspect"
     ! grep -Fq "$marker" "$scratch/image-inspect" || return 1
-    docker run --rm --entrypoint sh "$image" -ec '
-      test -z "$(find /app /srv /root /home -name ".env*" -print 2>/dev/null || true)"
+    docker run --rm --user 0:0 --entrypoint sh "$image" -ec '
+      test -z "$(find / -xdev -name ".env*" -print)"
       for path in /app /srv/forge; do
         if [ -d "$path" ] && grep -rFq "$1" "$path"; then exit 1; fi
       done
