@@ -1,10 +1,9 @@
 # ADR 0001 — Foundation stack
 
-Accepted: TypeScript/pnpm, React/Vite/Tailwind/shadcn, React Router, TanStack Query, React Hook Form/Zod, PostgreSQL/Drizzle, REST/OpenAPI/Orval, Docker/Nginx, Copier, Renovate. Fastify is provisional: T01 validates schema integration, encapsulation, injection tests and generated client before approval. Hono remains fallback; changing requires a recorded decision. Prefer pnpm alone over additional monorepo orchestration.
+Accepted: TypeScript/pnpm, React/Vite/Tailwind/shadcn, React Router, TanStack Query, React Hook Form/Zod, PostgreSQL/Drizzle, REST/OpenAPI/Orval, Docker/Nginx, Copier, Renovate. Fastify is approved as the backend framework for Forge v0.1.0 following human review of T01. Hono remains the fallback. Changing frameworks requires a recorded decision. Prefer pnpm alone over additional monorepo orchestration.
 
-## T01 evidence and recommendation
+## T01 decision and evidence
 
-Recommend approving Fastify for Forge v0.1.0 at the human decision gate.
 The spike demonstrated sibling-scoped hooks, repository injection, runtime
 request and response enforcement, and offline OpenAPI export feeding
 Orval under T00's strict compiler settings. Scoped lifecycle hooks and a

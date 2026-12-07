@@ -1,10 +1,10 @@
 # Backlog v0.1
 
-Execute in dependency order; T01 is a human decision gate.
+Execute in dependency order. The T01 decision gate is complete and Fastify is approved.
 
 - [x] [T00 — Bootstrap](T00.md) — depends on None
 
-- [ ] [T01 — Fastify spike](T01.md) — depends on T00
+- [x] [T01 — Fastify spike](T01.md) — depends on T00
 
 - [ ] [T02 — API foundation](T02.md) — depends on T01 approved
 
