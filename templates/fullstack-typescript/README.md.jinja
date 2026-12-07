@@ -117,6 +117,25 @@ serving the SPA, and proxied requests can fail until their dependency recovers.
 Docker restarts long-running services after process exits according to their
 restart policies. Engine restarts do not replay Compose dependency gates.
 
+Nginx and Fastify both limit API request bodies to 1 MiB (1,048,576 bytes).
+Nginx returns HTTP 413 when it rejects an oversized request. Nginx allows
+3 seconds to connect to Fastify and 30 seconds between successive upstream
+writes or reads. These inactivity timeouts can produce gateway errors
+independently of the application's own response handling.
+
+Nginx preserves the incoming Host header and clears `Forwarded`,
+`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+`X-Forwarded-Port` and `X-Real-IP` on API requests. Fastify uses
+`trustProxy: false`, so its peer address and protocol describe the internal
+Nginx connection. Account for client IP addresses and the external HTTPS
+scheme at the TLS terminator. The application uses relative API URLs.
+
+The API, migration and frontend services run as non-root with read-only root
+filesystems, all Linux capabilities dropped and privilege escalation disabled.
+Nginx has a 32 MiB `/tmp` tmpfs for its PID and temporary request or response
+buffers. PostgreSQL retains the upstream entrypoint permissions needed to
+initialize and prepare its persistent data directory.
+
 For updates, back up PostgreSQL and use a maintenance window when migrations
 require exclusive access or change the schema incompatibly. Stop the app before
 such a change, then rebuild and start it with the same project name.

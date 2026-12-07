@@ -115,6 +115,10 @@ Node.js with npm, curl and a host with Chromium's operating-system dependencies.
 ./tooling/smoke-production.sh HEAD
 ```
 
+The current checkout supplies the shell runner. The selected commit supplies the
+Copier template and Chromium helper. When running against an older revision,
+select one containing the helper and compatible deployment files.
+
 The check generates both variants, builds the images, and tests fresh
 deployments using disposable Compose projects, Docker-assigned loopback ports
 and isolated volumes. It installs pinned Playwright into a temporary directory

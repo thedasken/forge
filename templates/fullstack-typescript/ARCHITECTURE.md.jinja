@@ -122,10 +122,13 @@ the root strict options.
 One multi-stage Dockerfile builds two images. The API target compiles the API
 and contracts with TypeScript, installs production dependencies from the frozen
 workspace lockfile and preserves pnpm's workspace links. The runtime contracts
-entry point resolves to compiled JavaScript. Node runs directly as PID 1
-with a numeric non-root UID. The API and the one-shot migration command use
-the same image. Compose gives the API 40 seconds to stop, including its
-30-second application deadline for closing Fastify and the database pool.
+entry point resolves to compiled JavaScript. The pinned official Node.js
+bookworm-slim base supplies Node, its shared libraries and its standard npm
+installation. Node runs directly as PID 1 under the image's `node` user
+(UID 1000). The API image includes only production application dependencies
+and also runs the one-shot migration command. Compose gives the API 40
+seconds to stop, including its 30-second application deadline for closing
+Fastify and the database pool.
 
 The frontend target builds with Vite and runs non-root Nginx. Nginx serves the
 SPA entry point for direct browser routes, with `no-store` on the entry point

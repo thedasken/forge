@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}")
@@ -49,7 +49,6 @@ npm install --prefix "$scratch" --no-audit --no-fund --save-exact playwright@1.6
 "$scratch/node_modules/.bin/playwright" install chromium
 
 verify() (
-  set -E
   local variant=$1 enabled=$2 ledger_count=$3
   compose() { dc "$variant" "$variant" "$@"; }
   sql() {
@@ -106,7 +105,13 @@ verify() (
     '
   done
   compose exec -T frontend sh -ec '
-    grep -Eq "^[^ ]+ /tmp tmpfs rw,nosuid,nodev,noexec," /proc/mounts
+    mount_options=$(cut -d " " -f 2-4 /proc/mounts | sed -n "s|^/tmp tmpfs ||p")
+    for option in rw nosuid nodev noexec; do
+      case ",$mount_options," in
+        *",$option,"*) ;;
+        *) exit 1 ;;
+      esac
+    done
     test -s /tmp/nginx.pid
     test -w /tmp/nginx-client
     test -w /tmp/nginx-proxy
@@ -136,7 +141,11 @@ verify() (
   done
   compose exec -T api sh -ec '
     test "$(node --version)" = v26.14.0
+    test "$(cat /proc/1/comm)" = node
     command -v npm >/dev/null
+    for package in tsx typescript vite vitest drizzle-kit; do
+      test -z "$(find /app/node_modules/.pnpm -maxdepth 1 -name "$package@*" -print)"
+    done
     for tool in pnpm tsc; do
       if command -v "$tool"; then exit 1; fi
     done
@@ -171,6 +180,7 @@ verify() (
   request "$at_limit" /api/tasks -H 'content-type: application/json' --data-binary @"$scratch/request.json"
   printf ' ' >>"$scratch/request.json"
   request 413 /api/tasks -H 'content-type: application/json' --data-binary @"$scratch/request.json"
+  echo "Nginx forwarded 1 MiB and rejected 1 MiB + 1 byte for $variant"
 
   local task_id
   if [[ $enabled == true ]]; then

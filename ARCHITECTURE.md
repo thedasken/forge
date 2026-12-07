@@ -139,8 +139,9 @@ the root strict options.
 Both variants use the same Dockerfile and standalone `compose.prod.yaml`.
 The Dockerfile compiles the API and contracts and installs the API's
 production workspace dependencies from the shared lockfile. The runtime
-image uses Node directly for the server and the separate Drizzle migration
-entry point. The frontend image serves the Vite output with non-root Nginx.
+image uses the official pinned Node.js bookworm-slim base, including its
+bundled npm. Node runs directly for the server and the separate Drizzle
+migration entry point. The frontend image serves the Vite output with non-root Nginx.
 
 Compose waits for PostgreSQL health, migration success and Fastify readiness
 in that order. Nginx is the only service with a host port. It serves the SPA
@@ -148,3 +149,9 @@ and proxies the original `/api` URI to Fastify on the Compose network.
 The reference binds to loopback and leaves TLS termination and access control
 to the operator. Generated project documentation covers rollout, persistent
 volumes and failure behavior.
+
+Application containers have read-only root filesystems, drop all Linux
+capabilities and disable privilege escalation. Nginx uses a bounded tmpfs
+for its PID and temporary buffers. PostgreSQL retains its upstream entrypoint
+permissions for persistent storage initialization. Nginx and Fastify share a
+1 MiB request body limit, and Fastify leaves proxy trust disabled.
