@@ -1,0 +1,23 @@
+# Backlog v0.1
+
+Execute in dependency order; T01 is a human decision gate.
+
+- [x] [T00 — Bootstrap](T00.md) — depends on None
+
+- [ ] [T01 — Fastify spike](T01.md) — depends on T00
+
+- [ ] [T02 — API foundation](T02.md) — depends on T01 approved
+
+- [ ] [T03 — Database](T03.md) — depends on T02
+
+- [ ] [T04 — Contracts and client](T04.md) — depends on T02
+
+- [ ] [T05 — Web foundation](T05.md) — depends on T04
+
+- [ ] [T06 — Tasks vertical slice](T06.md) — depends on T03,T04,T05
+
+- [ ] [T07 — Copier template](T07.md) — depends on T06
+
+- [ ] [T08 — Production deployment](T08.md) — depends on T07
+
+- [ ] [T09 — Release validation](T09.md) — depends on T08
