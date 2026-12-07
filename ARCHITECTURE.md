@@ -10,6 +10,55 @@ Contracts package owns HTTP Zod schemas, not domain entities or DB rows. Fastify
 
 Configuration: validate env at startup; local .env ignored, example committed; frontend uses relative /api via Vite proxy locally and Nginx in production. API listens on container interface in production. Separate migration execution from API startup; Compose gates API on successful migration and healthy DB. Graceful shutdown closes DB pool. Liveness independent of DB, readiness checks DB.
 
+## Tasks
+
+`apps/api/src/modules/tasks` owns the example business feature. The domain
+model uses `Date` timestamps and enforces a trimmed title of 1–120 characters.
+It rejects null bytes, which PostgreSQL cannot store in a text column.
+A new task defaults to incomplete. A patch must supply a title or a
+completion state. The application use cases call these rules for every
+write, assign UUIDs and timestamps, bound pagination and report missing
+tasks through an application error.
+
+```text
+Fastify Tasks routes → Tasks use cases → Task domain
+                              ↓
+                       TaskRepository port
+                              ↑
+                   Drizzle Tasks repository → PostgreSQL
+```
+
+`server.ts` injects the Drizzle adapter into the module and passes the
+configured use cases to `buildApp`. The app factory registers the module's
+HTTP plugin under `/api`. HTTP tests and offline contract export can
+supply an in-memory repository. The Drizzle adapter maps rows explicitly
+and uses a single statement for each update or delete. A partial update
+writes only the supplied fields and keeps `updatedAt` monotonic if writes
+race. The module owns its table and index, exposed to Drizzle Kit through
+the platform schema entry point. Production application startup and
+migration execution remain separate.
+
+| Method and path | Success |
+| --- | --- |
+| `POST /api/tasks` | `201` with the created task |
+| `GET /api/tasks` | `200` with `items` and `hasMore` |
+| `GET /api/tasks/:id` | `200` with the requested task |
+| `PATCH /api/tasks/:id` | `200` with the updated task |
+| `DELETE /api/tasks/:id` | `204` with an empty body |
+
+List requests take `limit` (default 20, range 1–100) and `offset`
+(default zero). PostgreSQL orders by `createdAt DESC, id ASC`. The use case requests
+one extra row from the adapter to determine `hasMore`. Offset pages reflect the
+current data and can shift when other requests insert or delete tasks.
+The HTTP adapter converts timestamps to ISO 8601 strings and uses the
+shared `BAD_REQUEST` (400) and `NOT_FOUND` (404) error codes. The wire schemas
+live in `packages/contracts/src/tasks.ts`.
+
+Tasks-specific code lives in the API module, the web feature and the
+contracts file. Registration in the API and web shells, schema
+aggregation, migration artifacts and generated contracts are the
+integration points for T07.
+
 ## Web
 
 In `apps/web/src`, `app/` owns routes, the shell and the QueryClient.
@@ -30,6 +79,15 @@ The liveness page shows a loading message for its first request and retains
 the last successful result during refresh. A failed refresh keeps that result
 visible as history and reports that current availability is unknown. A
 successful retry confirms availability again.
+
+`features/tasks/` owns the Tasks page and form. Generated Orval hooks supply
+the list and mutations. On mutation success the page invalidates all Tasks
+list pages and the affected detail query when applicable. It retains the
+last list during a refresh and offers retry after a list failure. The form
+retains a failed submission for manual retry. A synchronous guard and
+disabled controls keep a pending action from being submitted again. The
+delete control requires a separate inline confirmation with focus on
+Cancel.
 
 Use React Hook Form with `zodResolver`. For forms that submit API data, import
 the request schema from `@forge/contracts` so validation and normalization

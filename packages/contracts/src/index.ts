@@ -34,3 +34,12 @@ export const httpErrorMessages = {
   UNSUPPORTED_MEDIA_TYPE: "Unsupported content type",
   INTERNAL_ERROR: "Internal server error",
 } satisfies Record<HttpErrorResponse["code"], string>;
+
+export {
+  createTaskRequest,
+  listTasksQuery,
+  taskListResponse,
+  taskPath,
+  taskResponse,
+  updateTaskRequest,
+} from "./tasks.js";

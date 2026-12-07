@@ -1,4 +1,6 @@
 import { type AppDependencies, buildApp } from "./app.js";
+import { createTasks } from "./modules/tasks/index.js";
+import { drizzleTaskRepository } from "./modules/tasks/infrastructure/drizzle-task-repository.js";
 import { type ApiConfig, loadConfig } from "./platform/config.js";
 import { loadDatabaseConfig } from "./platform/database/config.js";
 import { createDatabase } from "./platform/database/database.js";
@@ -71,7 +73,10 @@ if (import.meta.main) {
   try {
     const config = loadConfig(process.env);
     const database = createDatabase(loadDatabaseConfig(process.env));
-    await startServer(config, database);
+    await startServer(config, {
+      ...database,
+      tasks: createTasks(drizzleTaskRepository(database.db)),
+    });
   } catch (error) {
     console.error(
       error instanceof Error ? error.message : "API startup failed",

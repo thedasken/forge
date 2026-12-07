@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
+import { createTasks } from "../src/modules/tasks/application/tasks.js";
+import { fakeTaskRepository } from "../src/modules/tasks/testing/fake-task-repository.js";
 import { loadConfig } from "../src/platform/config.js";
 import { buildContractFixture } from "../src/testing/contract-fixture.js";
 
@@ -19,6 +21,7 @@ async function exportOpenApi(app: FastifyInstance, directory: URL) {
 
 await exportOpenApi(
   buildApp(loadConfig({ LOG_LEVEL: "silent" }), {
+    tasks: createTasks(fakeTaskRepository()),
     async checkReadiness() {
       throw new Error("OpenAPI export must not call readiness");
     },

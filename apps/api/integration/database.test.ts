@@ -3,9 +3,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { taskResponse } from "@forge/contracts";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { buildApp } from "../src/app.js";
+import { createTasks } from "../src/modules/tasks/index.js";
+import { drizzleTaskRepository } from "../src/modules/tasks/infrastructure/drizzle-task-repository.js";
 import { loadConfig } from "../src/platform/config.js";
 import { loadDatabaseConfig } from "../src/platform/database/config.js";
 import { createDatabase } from "../src/platform/database/database.js";
@@ -23,7 +26,6 @@ const environment = {
   DB_READINESS_TIMEOUT_MS: "300",
 };
 const appConfig = loadConfig({ LOG_LEVEL: "silent", PORT: "0" });
-const fixture = fileURLToPath(new URL("./migrations", import.meta.url));
 
 function compose(...args: string[]) {
   // These subprocesses get an isolated project, volume, credentials and port.
@@ -76,28 +78,95 @@ test("fresh startup creates no schema and migrations run safely twice", async ({
     [{ name: environment.POSTGRES_DB }],
   );
 
+  const relation = sql`select to_regclass('public.tasks') as relation`;
+  assert.deepEqual((await database.db.execute(relation)).rows, [
+    { relation: null },
+  ]);
   await migrateDatabase(config);
   await migrateDatabase(config);
   const count = sql`select count(*)::int as count from drizzle.__drizzle_migrations`;
-  assert.deepEqual((await database.db.execute(count)).rows, [{ count: 0 }]);
-  assert.deepEqual(
-    (
-      await database.db.execute(
-        sql`select to_regclass('public.migration_probe') as relation`,
-      )
-    ).rows,
-    [{ relation: null }],
-  );
-
-  await migrateDatabase(config, fixture);
-  await database.db.execute(sql`insert into migration_probe values (1)`);
-  await migrateDatabase(config, fixture);
   assert.deepEqual((await database.db.execute(count)).rows, [{ count: 1 }]);
-  assert.deepEqual(
-    (await database.db.execute(sql`select id from migration_probe`)).rows,
-    [{ id: 1 }],
-  );
+  assert.deepEqual((await database.db.execute(relation)).rows, [
+    { relation: "tasks" },
+  ]);
   assert.equal((await app.inject("/api/health/ready")).statusCode, 200);
+});
+
+test("persists Tasks CRUD and deterministic pages across API restarts", async ({
+  onTestFinished,
+}) => {
+  async function start() {
+    const database = createDatabase(config);
+    const app = await startServer(appConfig, {
+      ...database,
+      tasks: createTasks(drizzleTaskRepository(database.db)),
+    });
+    onTestFinished(() => app.close());
+    return app;
+  }
+
+  await migrateDatabase(config);
+  const first = await start();
+  const created = await first.inject({
+    method: "POST",
+    url: "/api/tasks",
+    payload: { title: "  Survives restart  " },
+  });
+  expect(created.statusCode).toBe(201);
+  const task = taskResponse.parse(created.json());
+  expect(task.title).toBe("Survives restart");
+  const url = `/api/tasks/${task.id}`;
+  const [rename, complete] = await Promise.all([
+    first.inject({
+      method: "PATCH",
+      url,
+      payload: { title: "Persist both changes" },
+    }),
+    first.inject({ method: "PATCH", url, payload: { completed: true } }),
+  ]);
+  expect(rename.statusCode).toBe(200);
+  expect(complete.statusCode).toBe(200);
+  await first.close();
+
+  const second = await start();
+  const found = await second.inject(url);
+  expect(found.statusCode).toBe(200);
+  const updated = taskResponse.parse(found.json());
+  expect(updated).toMatchObject({
+    id: task.id,
+    title: "Persist both changes",
+    completed: true,
+    createdAt: task.createdAt,
+  });
+  expect(updated.updatedAt >= task.updatedAt).toBe(true);
+  expect((await second.inject("/api/tasks?limit=1")).json()).toEqual({
+    items: [updated],
+    hasMore: false,
+  });
+
+  const database = createDatabase(config);
+  onTestFinished(() => database.closeResources());
+  const tied = createTasks(drizzleTaskRepository(database.db));
+  const [a, b] = [
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000002",
+  ] as const;
+  await database.db.execute(sql`
+    insert into tasks (id, title, created_at, updated_at)
+    values (${b}, 'Same timestamp B', '2099-01-01', '2099-01-01'),
+           (${a}, 'Same timestamp A', '2099-01-01', '2099-01-01')
+  `);
+  const page = await tied.list({ limit: 1, offset: 0 });
+  expect(page.items.map(({ id }) => id)).toEqual([a]);
+  expect(page.hasMore).toBe(true);
+  expect(
+    (await tied.list({ limit: 1, offset: 1 })).items.map(({ id }) => id),
+  ).toEqual([b]);
+
+  expect((await second.inject({ method: "DELETE", url })).statusCode).toBe(204);
+  await second.close();
+  const third = await start();
+  expect((await third.inject(url)).statusCode).toBe(404);
 });
 
 test("readiness expires one shared checkout and returns a late client without querying", async ({
