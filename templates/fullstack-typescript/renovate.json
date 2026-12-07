@@ -5,9 +5,7 @@
   "pinDigests": true,
   "packageRules": [
     {
-      "matchManagers": [
-        "npm"
-      ],
+      "matchManagers": ["npm"],
       "rangeStrategy": "pin"
     },
     {
@@ -17,40 +15,29 @@
         "@types/react",
         "@types/react-dom"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "React runtime and types"
     },
     {
-      "matchPackageNames": [
-        "tailwindcss",
-        "@tailwindcss/vite"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchPackageNames": ["tailwindcss", "@tailwindcss/vite"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Tailwind CSS"
     },
     {
-      "matchPackageNames": [
-        "node"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchPackageNames": ["node"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Node.js runtime"
+    },
+    {
+      "matchPackageNames": ["pnpm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "pnpm runtime"
     }
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "managerFilePatterns": [
-        "Dockerfile"
-      ],
+      "managerFilePatterns": ["Dockerfile"],
       "matchStrings": [
         "npm install --global --ignore-scripts pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
       ],

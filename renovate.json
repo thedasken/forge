@@ -1,93 +1,95 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "automerge": false,
-  "separateMajorMinor": true,
-  "pinDigests": true,
-  "packageRules": [
-    {
-      "matchManagers": [
-        "npm"
-      ],
-      "rangeStrategy": "pin"
-    },
-    {
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "@types/react",
-        "@types/react-dom"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "React runtime and types"
-    },
-    {
-      "matchPackageNames": [
-        "tailwindcss",
-        "@tailwindcss/vite"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "Tailwind CSS"
-    },
-    {
-      "matchPackageNames": [
-        "node"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "Node.js runtime"
-    }
-  ],
-  "includePaths": [
-    "templates/fullstack-typescript/**",
-    "copier.yml",
-    "tooling/smoke-production.sh"
-  ],
-  "npm": {
-    "managerFilePatterns": [
-      "templates/fullstack-typescript/package.json.jinja"
-    ]
-  },
-  "customManagers": [
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "templates/fullstack-typescript/Dockerfile"
-      ],
-      "matchStrings": [
-        "npm install --global --ignore-scripts pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
-      ],
-      "depNameTemplate": "pnpm",
-      "datasourceTemplate": "npm"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "copier.yml"
-      ],
-      "matchStrings": [
-        "(?:^|\\n)_min_copier_version: (?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
-      ],
-      "depNameTemplate": "copier",
-      "datasourceTemplate": "pypi"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "tooling/smoke-production.sh"
-      ],
-      "matchStrings": [
-        "--save-exact playwright@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
-      ],
-      "depNameTemplate": "playwright",
-      "datasourceTemplate": "npm"
-    }
-  ]
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"automerge": false,
+	"separateMajorMinor": true,
+	"pinDigests": true,
+	"packageRules": [
+		{
+			"matchManagers": ["npm"],
+			"rangeStrategy": "pin"
+		},
+		{
+			"matchPackageNames": [
+				"react",
+				"react-dom",
+				"@types/react",
+				"@types/react-dom"
+			],
+			"matchUpdateTypes": ["minor", "patch"],
+			"groupName": "React runtime and types"
+		},
+		{
+			"matchPackageNames": ["tailwindcss", "@tailwindcss/vite"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"groupName": "Tailwind CSS"
+		},
+		{
+			"matchPackageNames": ["node"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"groupName": "Node.js runtime"
+		},
+		{
+			"matchPackageNames": ["pnpm"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"groupName": "pnpm runtime"
+		}
+	],
+	"includePaths": [
+		"templates/fullstack-typescript/**",
+		"copier.yml",
+		"tooling/smoke-production.sh"
+	],
+	"customManagers": [
+		{
+			"customType": "regex",
+			"description": "Exact npm pins in the Copier root manifest",
+			"managerFilePatterns": [
+				"templates/fullstack-typescript/package.json.jinja"
+			],
+			"matchStrings": [
+				"\"(?<depName>@biomejs/biome|typescript)\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\"",
+				"\"packageManager\": \"(?<depName>pnpm)@(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+			],
+			"datasourceTemplate": "npm"
+		},
+		{
+			"customType": "regex",
+			"description": "Node engine in the Copier root manifest",
+			"managerFilePatterns": [
+				"templates/fullstack-typescript/package.json.jinja"
+			],
+			"matchStrings": ["\"node\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
+			"depNameTemplate": "node",
+			"datasourceTemplate": "node-version",
+			"versioningTemplate": "node"
+		},
+		{
+			"customType": "regex",
+			"managerFilePatterns": ["templates/fullstack-typescript/Dockerfile"],
+			"matchStrings": [
+				"npm install --global --ignore-scripts pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
+			],
+			"depNameTemplate": "pnpm",
+			"datasourceTemplate": "npm"
+		},
+		{
+			"customType": "regex",
+			"managerFilePatterns": ["copier.yml"],
+			"matchStrings": [
+				"(?:^|\\n)_min_copier_version: (?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
+			],
+			"depNameTemplate": "copier",
+			"datasourceTemplate": "pypi"
+		},
+		{
+			"customType": "regex",
+			"managerFilePatterns": ["tooling/smoke-production.sh"],
+			"matchStrings": [
+				"--save-exact playwright@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\b"
+			],
+			"depNameTemplate": "playwright",
+			"datasourceTemplate": "npm"
+		}
+	],
+	"skipArtifacts": true
 }

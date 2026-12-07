@@ -106,12 +106,12 @@ the command or running verification.
 ### Update dependencies
 
 Forge's [Renovate configuration](renovate.json) covers the template's npm
-manifests (including `package.json.jinja`), its shared pnpm lockfile, pinned
+manifests, including the pins in `package.json.jinja`, and pinned
 Dockerfile and Compose images, Node.js and pnpm declarations, the minimum
 Copier version and the production smoke runner's Playwright pin. Each generated
 repository receives its own configuration. Both policies keep exact versions,
 pin Docker digests and leave merges to maintainers. Related non-major React,
-Tailwind and Node updates can share a PR. Major updates stay separate.
+Tailwind, Node and pnpm updates can share a PR. Major updates stay separate.
 
 Review each update before merging. Keep the Node engine, `.nvmrc` and Docker
 base tag aligned, and keep the manifest and Dockerfile pnpm pins aligned.
@@ -123,9 +123,11 @@ into the template and the historical Fastify spike are maintained manually.
 Review the versioned pnpm build approvals in `pnpm-workspace.yaml` when a
 dependency's install script changes.
 
-Commit updated manifests before running
-`tooling/refresh-template.sh --lockfile`, even if Renovate supplies a lockfile
-diff. Review and commit any refreshed lockfile and contracts. Run both smoke
+In Forge, Renovate associates the workspace packages with their shared lockfile
+but skips lockfile writes because the root manifest needs Copier rendering.
+Commit updated manifests before running `tooling/refresh-template.sh --lockfile`.
+Generated applications have a plain root manifest and let Renovate update the
+shared lockfile directly. Review and commit any refreshed lockfile and contracts. Run both smoke
 checks against the resulting commit. Renovate configuration alone does not
 activate a bot or refresh generated artifacts.
 
