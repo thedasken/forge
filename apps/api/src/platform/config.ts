@@ -8,6 +8,12 @@ const environment = z.object({
     .transform(Number)
     .pipe(z.number().int().min(0).max(65535))
     .prefault("3000"),
+  SHUTDOWN_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(2_147_483_647))
+    .prefault("30000"),
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
