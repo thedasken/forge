@@ -1,6 +1,6 @@
 # Forge v0.1.0 — Foundation
 
-Status: approved scope; Fastify provisional until T01. Repository: thedasken/forge.
+Status: approved scope. Fastify is approved as the backend framework for Forge v0.1.0 following T01 review. See [ADR 0001](docs/adr/0001-stack.md). Repository: thedasken/forge.
 
 ## Goal
 

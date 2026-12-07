@@ -1,0 +1,24 @@
+{
+  "name": "@forge/fastify-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "tsx api/export-openapi.ts && orval --config orval.config.mjs && biome format --write generated/openapi.json",
+    "test": "tsx --test api/app.test.ts"
+  },
+  "dependencies": {
+    "@fastify/swagger": "9.9.5",
+    "@tanstack/react-query": "5.108.6",
+    "fastify": "5.12.8",
+    "fastify-type-provider-zod": "7.0.0",
+    "openapi-types": "12.1.3",
+    "react": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "orval": "8.52.0",
+    "tsx": "4.23.15"
+  }
+}
