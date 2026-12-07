@@ -1,6 +1,8 @@
 # Disposable Fastify spike
 
-From the repository root with the pinned Node and pnpm versions:
+The spike is preserved as T01 evidence. To run it, use a checkout or
+worktree at `3265d14` and run these commands from that revision’s root
+with its pinned Node and pnpm versions:
 
 ```sh
 pnpm install --frozen-lockfile

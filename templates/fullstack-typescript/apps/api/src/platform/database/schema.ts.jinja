@@ -1,0 +1,6 @@
+{% if include_example %}
+export { tasksTable } from "../../modules/tasks/infrastructure/schema.js";
+{% else %}
+// Register application tables here for Drizzle Kit.
+export {};
+{% endif %}
