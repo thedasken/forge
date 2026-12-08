@@ -76,6 +76,7 @@ async function inventory(
 ) {
   const files: Inventory = new Map();
   const dependencies: string[] = [];
+  const directories: string[] = [];
   async function visit(path: string) {
     if (!artifacts && path) {
       const name = path.split("/").at(-1) ?? "";
@@ -89,6 +90,7 @@ async function inventory(
     const absolute = join(root, path);
     const before = await lstat(absolute);
     if (before.isDirectory()) {
+      if (path) directories.push(path);
       onDirectory?.(path, artifacts);
       for (const name of (await readdir(absolute)).sort()) {
         await visit(path ? `${path}/${name}` : name);
@@ -140,7 +142,7 @@ async function inventory(
   } else {
     await visit("");
   }
-  return { files, dependencies };
+  return { files, directories, dependencies };
 }
 
 function differences(
@@ -278,10 +280,11 @@ async function verify(
     const projects = [join(scratch, "a"), join(scratch, "b")] as const;
     for (const project of projects) {
       await mkdir(project);
+      for (const directory of baseline.directories) {
+        await mkdir(join(project, directory));
+      }
       for (const [file, { bytes, mode }] of baseline.files) {
-        const destination = join(project, file);
-        await mkdir(dirname(destination), { recursive: true });
-        await writeFile(destination, bytes, { mode, flag: "wx" });
+        await writeFile(join(project, file), bytes, { mode, flag: "wx" });
       }
     }
     async function unchanged() {
@@ -290,6 +293,7 @@ async function verify(
       return (
         !changed &&
         baseline.dependencies.join("\0") === final.dependencies.join("\0") &&
+        baseline.directories.join("\0") === final.directories.join("\0") &&
         !differences(baseline.files, final.files, true).length &&
         !differences(original, artifacts.files, true).length
       );

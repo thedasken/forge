@@ -47,6 +47,7 @@ async function project(t: TestContext) {
       import { mkdirSync, writeFileSync, existsSync } from "node:fs";
       import { basename, dirname } from "node:path";
       if (process.env.DATABASE_URL || existsSync(".env.local")) throw new Error("Ambient configuration");
+      if (!existsSync("modules/empty")) throw new Error("Missing empty input directory");
       const mode = await import("./mode.mjs").then(({ default: value }) => value);
       if (mode === "remote") {
         try {
@@ -78,7 +79,7 @@ async function project(t: TestContext) {
     ".env.local": "DATABASE_URL=DATABASE_SECRET_SENTINEL",
   };
   await mkdir(join(root, "node_modules"));
-  await mkdir(join(root, "modules"));
+  await mkdir(join(root, "modules/empty"), { recursive: true });
   await mkdir(join(root, "packages/schemas"), { recursive: true });
   await symlink("../packages/schemas", join(root, "node_modules/schemas"));
   for (const [file, content] of Object.entries(files))
