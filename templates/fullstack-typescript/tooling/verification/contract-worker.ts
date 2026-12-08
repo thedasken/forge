@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import {
+  chmodSync,
   constants,
   copyFileSync,
   type FSWatcher,
@@ -190,13 +191,14 @@ function prepareDependencies(
 ) {
   if (!dependencies.includes("node_modules")) throw new Error();
   const links: string[] = [];
-  function copyDirectory(from: string, to: string) {
+  function copyDirectory(from: string, to: string, mode: number) {
     mkdirSync(to);
     for (const entry of readdirSync(from, { withFileTypes: true })) {
       const input = join(from, entry.name);
       const output = join(to, entry.name);
-      if (entry.isDirectory()) copyDirectory(input, output);
-      else if (entry.isFile()) {
+      if (entry.isDirectory()) {
+        copyDirectory(input, output, lstatSync(input).mode);
+      } else if (entry.isFile()) {
         // Fall back to an independent file copy when reflinks are unavailable.
         copyFileSync(input, output, constants.COPYFILE_FICLONE);
       } else if (entry.isSymbolicLink()) {
@@ -207,11 +209,14 @@ function prepareDependencies(
         links.push(output);
       } else throw new Error();
     }
+    // Preserve directory permissions after populating its private copy.
+    chmodSync(to, mode);
   }
   for (const path of dependencies) {
     const from = join(source, path);
-    if (!lstatSync(from).isDirectory()) throw new Error();
-    copyDirectory(from, join(target, path));
+    const entry = lstatSync(from);
+    if (!entry.isDirectory()) throw new Error();
+    copyDirectory(from, join(target, path), entry.mode);
   }
   for (const link of links) {
     if (!inside(target, realpathSync(link))) throw new Error();

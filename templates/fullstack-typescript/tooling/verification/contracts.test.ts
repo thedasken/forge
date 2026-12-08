@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   access,
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -43,7 +44,7 @@ async function project(t: TestContext) {
     "packages/schemas/index.mjs":
       'export { route } from "../../modules/new-feature.mjs";\n',
     "generate.mjs": `
-      import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+      import { mkdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
       import { basename, dirname } from "node:path";
       if (process.env.DATABASE_URL || existsSync(".env.local")) throw new Error("Ambient configuration");
       if (!existsSync("modules/empty")) throw new Error("Missing empty input directory");
@@ -51,7 +52,10 @@ async function project(t: TestContext) {
       if (mode === "snapshot-only") {
         writeFileSync("modules/new-feature.mjs", 'export const route = "/snapshot-only";');
       }
-      const dependency = "node_modules/private-data";
+      const dependency = "node_modules/private-data/state";
+      if ((statSync("node_modules/private-data").mode & 0o777) !== 0o700) {
+        throw new Error("Changed dependency directory mode");
+      }
       if (readFileSync(dependency, "utf8") !== "original") throw new Error("Shared dependency");
       writeFileSync(dependency, "generation-local");
       if (${JSON.stringify(artifactRoots)}.some(existsSync)) throw new Error("Existing artifact root");
@@ -85,8 +89,9 @@ async function project(t: TestContext) {
     "mode.mjs": 'export default "normal";\n',
     ".env.local": "DATABASE_URL=DATABASE_SECRET_SENTINEL",
   };
-  await mkdir(join(root, "node_modules"));
-  await writeFile(join(root, "node_modules/private-data"), "original");
+  await mkdir(join(root, "node_modules/private-data"), { recursive: true });
+  await chmod(join(root, "node_modules/private-data"), 0o700);
+  await writeFile(join(root, "node_modules/private-data/state"), "original");
   await mkdir(join(root, "modules/empty"), { recursive: true });
   await mkdir(join(root, "packages/schemas"), { recursive: true });
   await symlink("../packages/schemas", join(root, "node_modules/schemas"));
@@ -127,7 +132,7 @@ test("complete artifact inventory and snapshot workspace imports determine drift
   const p = await project(t);
   assert.equal((await p.run()).status, "passed");
   assert.equal(
-    await readFile(join(p.root, "node_modules/private-data"), "utf8"),
+    await readFile(join(p.root, "node_modules/private-data/state"), "utf8"),
     "original",
   );
   // Only the private copy changes before the workspace import is resolved.
