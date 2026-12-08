@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -18,6 +19,33 @@ export interface ReExport {
   specifier: string;
 }
 
+/** Where an exported name comes from: a module specifier and its original name. */
+export interface ExportOrigin {
+  specifier: string;
+  /** Original exported name, "default", or "*" for a whole module. */
+  original: string;
+}
+
+/**
+ * An exported name of this file and every import it is derived from, whether
+ * by re-export, local export of an imported binding, alias or a declaration
+ * that references an import. Used by ARCH-05 to find composition-only exports.
+ */
+export interface ExportRecord {
+  exported: string;
+  origins: ExportOrigin[];
+}
+
+/** import()/require() whose argument is not a string literal. */
+export interface DynamicFinding {
+  line: number;
+  form: "import" | "require";
+  /** Whitespace-normalised argument source text, for review. */
+  expression: string;
+  /** Stable approval identity: dynamic:<form>:<sha256 prefix of expression>. */
+  identity: string;
+}
+
 export interface HttpFinding {
   identity: "global:fetch" | "global:XMLHttpRequest";
   line: number;
@@ -26,9 +54,17 @@ export interface HttpFinding {
 export interface SourceScan {
   imports: ImportRecord[];
   reExports: ReExport[];
+  exportOrigins: ExportRecord[];
   http: HttpFinding[];
-  /** import()/require() whose argument is not a string literal. */
-  dynamicUnresolved: number[];
+  dynamicUnresolved: DynamicFinding[];
+}
+
+export function dynamicIdentity(
+  form: DynamicFinding["form"],
+  expression: string,
+): string {
+  const digest = createHash("sha256").update(expression).digest("hex");
+  return `dynamic:${form}:${digest.slice(0, 12)}`;
 }
 
 /** Every TypeScript source below apps/* and packages/*, read from the worktree. */
@@ -160,6 +196,7 @@ export function scanSource(path: string, text: string): SourceScan {
   const result: SourceScan = {
     imports: [],
     reExports: [],
+    exportOrigins: [],
     http: [],
     dynamicUnresolved: [],
   };
@@ -258,8 +295,18 @@ export function scanSource(path: string, text: string): SourceScan {
         !shadowed(callee, "require");
       if (dynamic || required) {
         const specifier = stringLiteral(node.arguments[0]);
-        if (specifier === undefined) result.dynamicUnresolved.push(line(node));
-        else
+        if (specifier === undefined) {
+          const form = dynamic ? "import" : "require";
+          const expression = (node.arguments[0]?.getText(file) ?? "")
+            .replace(/\s+/g, " ")
+            .trim();
+          result.dynamicUnresolved.push({
+            line: line(node),
+            form,
+            expression,
+            identity: dynamicIdentity(form, expression),
+          });
+        } else
           result.imports.push({
             specifier,
             line: line(node),
@@ -340,7 +387,219 @@ export function scanSource(path: string, text: string): SourceScan {
     ts.forEachChild(node, visit);
   }
   visit(file);
+  result.exportOrigins = exportOrigins(file);
   return result;
+}
+
+// --- Export origins ----------------------------------------------------
+//
+// A deliberately small, syntactic symbol-origin analysis of one file. An
+// exported name originates from every import binding referenced by the
+// declaration that defines it (transitively through local top-level
+// declarations). Shadowing and control flow are ignored, which can only
+// over-approximate: a name is then treated as derived from the import.
+
+function literalCall(node: ts.Node): string | undefined {
+  if (!ts.isCallExpression(node)) return undefined;
+  const callee = node.expression;
+  const call =
+    callee.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(callee) && callee.text === "require");
+  return call ? stringLiteral(node.arguments[0]) : undefined;
+}
+
+function unwrap(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isAwaitExpression(current) ||
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isNonNullExpression(current)
+  )
+    current = current.expression;
+  return current;
+}
+
+function exportOrigins(file: ts.SourceFile): ExportRecord[] {
+  const bindings = new Map<string, ExportOrigin>();
+  const locals = new Map<string, ts.Node[]>();
+  const local = (name: string, node: ts.Node) =>
+    locals.set(name, [...(locals.get(name) ?? []), node]);
+  const exported: { name: string; node: ts.Node; target?: string }[] = [];
+  const records: ExportRecord[] = [];
+
+  function declare(name: ts.BindingName, node: ts.Node, into: string[]) {
+    if (ts.isIdentifier(name)) {
+      local(name.text, node);
+      into.push(name.text);
+    } else
+      for (const element of name.elements)
+        if (ts.isBindingElement(element)) declare(element.name, node, into);
+  }
+
+  for (const statement of file.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      const specifier = statement.moduleSpecifier.text;
+      const clause = statement.importClause;
+      if (clause?.name)
+        bindings.set(clause.name.text, { specifier, original: "default" });
+      const named = clause?.namedBindings;
+      if (named && ts.isNamespaceImport(named))
+        bindings.set(named.name.text, { specifier, original: "*" });
+      if (named && ts.isNamedImports(named))
+        for (const element of named.elements)
+          bindings.set(element.name.text, {
+            specifier,
+            original: (element.propertyName ?? element.name).text,
+          });
+    } else if (
+      ts.isImportEqualsDeclaration(statement) &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      ts.isStringLiteral(statement.moduleReference.expression)
+    ) {
+      bindings.set(statement.name.text, {
+        specifier: statement.moduleReference.expression.text,
+        original: "*",
+      });
+    }
+  }
+
+  for (const statement of file.statements) {
+    const isExport = Boolean(
+      ts.canHaveModifiers(statement) &&
+        ts
+          .getModifiers(statement)
+          ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
+    );
+    const isDefault = Boolean(
+      ts.canHaveModifiers(statement) &&
+        ts
+          .getModifiers(statement)
+          ?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword),
+    );
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const names: string[] = [];
+        declare(declaration.name, declaration, names);
+        // const x = require("lit") / await import("lit") / const { a } = ...
+        const initializer = declaration.initializer
+          ? unwrap(declaration.initializer)
+          : undefined;
+        const specifier = initializer ? literalCall(initializer) : undefined;
+        if (specifier !== undefined) {
+          if (ts.isIdentifier(declaration.name))
+            bindings.set(declaration.name.text, { specifier, original: "*" });
+          else
+            for (const element of declaration.name.elements)
+              if (ts.isBindingElement(element) && ts.isIdentifier(element.name))
+                bindings.set(element.name.text, {
+                  specifier,
+                  original: (element.propertyName ?? element.name).getText(
+                    file,
+                  ),
+                });
+        }
+        if (isExport)
+          for (const name of names) exported.push({ name, node: declaration });
+      }
+    } else if (
+      (ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isEnumDeclaration(statement) ||
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement)) &&
+      (statement.name || isDefault)
+    ) {
+      if (statement.name) local(statement.name.text, statement);
+      if (isExport)
+        exported.push({
+          name: isDefault ? "default" : (statement.name?.text as string),
+          node: statement,
+        });
+    } else if (ts.isExportAssignment(statement)) {
+      exported.push({ name: "default", node: statement.expression });
+    } else if (ts.isExportDeclaration(statement)) {
+      if (statement.moduleSpecifier) {
+        if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+        const specifier = statement.moduleSpecifier.text;
+        const clause = statement.exportClause;
+        if (!clause)
+          records.push({
+            exported: "*",
+            origins: [{ specifier, original: "*" }],
+          });
+        else if (ts.isNamespaceExport(clause))
+          records.push({
+            exported: clause.name.text,
+            origins: [{ specifier, original: "*" }],
+          });
+        else
+          for (const element of clause.elements)
+            records.push({
+              exported: element.name.text,
+              origins: [
+                {
+                  specifier,
+                  original: (element.propertyName ?? element.name).text,
+                },
+              ],
+            });
+      } else if (
+        statement.exportClause &&
+        ts.isNamedExports(statement.exportClause)
+      )
+        for (const element of statement.exportClause.elements)
+          exported.push({
+            name: element.name.text,
+            node: element,
+            target: (element.propertyName ?? element.name).text,
+          });
+    }
+  }
+
+  function references(
+    node: ts.Node,
+    origins: Map<string, ExportOrigin>,
+    visited: Set<ts.Node>,
+  ) {
+    if (visited.has(node)) return;
+    visited.add(node);
+    const specifier = literalCall(node);
+    if (specifier !== undefined)
+      origins.set(`${specifier}\0*`, { specifier, original: "*" });
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      const member =
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        (ts.isQualifiedName(parent) && parent.right === node);
+      if (!member) {
+        const binding = bindings.get(node.text);
+        if (binding)
+          origins.set(`${binding.specifier}\0${binding.original}`, binding);
+        for (const declaration of locals.get(node.text) ?? [])
+          references(declaration, origins, visited);
+      }
+      return;
+    }
+    ts.forEachChild(node, (child) => references(child, origins, visited));
+  }
+
+  for (const { name, node, target } of exported) {
+    const origins = new Map<string, ExportOrigin>();
+    if (target !== undefined) {
+      const binding = bindings.get(target);
+      if (binding)
+        origins.set(`${binding.specifier}\0${binding.original}`, binding);
+      const visited = new Set<ts.Node>();
+      for (const declaration of locals.get(target) ?? [])
+        references(declaration, origins, visited);
+    } else references(node, origins, new Set());
+    if (origins.size > 0)
+      records.push({ exported: name, origins: [...origins.values()] });
+  }
+  return records;
 }
 
 export function scanFile(root: string, path: string): SourceScan {

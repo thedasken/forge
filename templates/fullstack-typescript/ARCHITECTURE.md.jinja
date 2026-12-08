@@ -30,16 +30,32 @@ An exit status of 0 from the analyzer is never trusted. Before any rule runs the
 verifier requires: a compatible parser; a well-formed result; every inventoried
 file present exactly once; every import found by an independent TypeScript
 syntax scan present as a graph edge; normalized in-project paths; a summary that
-matches the modules; and no analyzer warning. Otherwise the result is
-incomplete (exit 2): `ARCH-PARSER-INCOMPATIBLE`, `ARCH-GRAPH-INCOMPLETE`,
-`ARCH-ANALYSIS-ERROR` or `ARCH-RESOLUTION-ERROR`. A confirmed invalid import
+matches the modules; no analyzer warning; and no unanalyzable dynamic
+dependency. Otherwise the result is incomplete (exit 2): `ARCH-PARSER-INCOMPATIBLE`,
+`ARCH-GRAPH-INCOMPLETE`, `ARCH-ANALYSIS-ERROR`, `ARCH-RESOLUTION-ERROR` or
+`ARCH-DYNAMIC-UNANALYZED`. A confirmed invalid import
 (missing relative file, undeclared package) is a violation, not an analyzer
 failure. Exceptions never apply to analysis failures.
 
 Supported edges: relative imports, `tsconfig` aliases, workspace package
 exports and subpaths, type-only imports, re-exports, side-effect imports,
-`import("literal")` and `require("literal")`. Dynamic imports with computed
-arguments are not analysed and appear as `ARCH-DYNAMIC-UNSUPPORTED` warnings.
+`import("literal")` and `require("literal")`; these are analysed like any other
+import.
+
+An `import()` or `require()` whose argument is not a string literal (a variable,
+a template with substitutions, a concatenation, no argument) names a dependency
+the verifier cannot see. It is never silently accepted: the result is incomplete
+(`ARCH-DYNAMIC-UNANALYZED`, exit 2, with file, line and an approval identity).
+A legitimate pattern may be approved with an exact registry entry whose rule is
+`ARCH-DYNAMIC`, whose source is the file and whose target is the printed
+`dynamic:<import|require>:<hash>` identity of that one expression (a hash of its
+whitespace-normalised text). An approval covers one expression in one file, not
+the file, a form or a directory; changing the expression, or adding a second
+dynamic call, requires a new reviewed entry. Approved patterns stay visible as
+`ARCH-DYNAMIC-UNSUPPORTED` warnings and `ARCH-EXCEPTION-APPLIED` information,
+and an approval that matches nothing is stale and blocking. Approvals never
+suppress parser failures, missing graph entries, unresolved imports or other
+violations, and what the expression loads remains unverified.
 
 ### Source inventory and ownership
 
@@ -56,13 +72,13 @@ locations fail as `ARCH-LAYOUT` instead of escaping the rules.
 | `apps/api/src/modules/<m>/index.ts` | Public entry: business exports plus composition-only re-exports |
 | `apps/api/src/modules/<m>/testing/**`, `apps/api/src/testing/**` | Test support, importable only by tests, tooling and other test support |
 | `apps/api/src/platform/**` | Platform: config, database, HTTP errors |
-| non-test files directly in `apps/api/src` | Composition roots (`app.ts`, `server.ts`) |
-| `apps/api/integration/**`, `apps/api/tooling/**`, `*.test.ts` | Tests and tooling: may assemble layers |
-| `apps/web/src/app/**`, `src/main.tsx` | Application composition |
+| `apps/api/src/app.ts`, `apps/api/src/server.ts` | The only composition roots, listed explicitly in `layout.ts` (`compositionRoots`). Any other root-level source file fails as `ARCH-LAYOUT`; adding a root needs a reviewed layout change. Root-level `*.test.ts` files are tests |
+| `apps/api/integration/**`, `apps/api/tooling/**`, `*.test.ts` | Tests and tooling: may assemble layers; never importable by production code |
+| `apps/web/src/app/**`, `src/main.tsx` | Application composition (`main.tsx` is the only root-level web entry) |
 | `apps/web/src/features/<f>/**` | Feature; public entry is `index.ts(x)` or `<f>-page.tsx` |
 | `apps/web/src/components/ui/**`, `src/lib/**` | Shared UI and shared helpers |
 | `packages/contracts/src`, `packages/client/{src,generated}` | Package source and generated code |
-| `*.d.ts`, package-root configuration | Declaration and configuration: package rules only |
+| `*.d.ts`, package-root configuration | Declaration and configuration: package rules only. Production code may import declarations, never configuration |
 
 ### Rules
 
@@ -71,8 +87,8 @@ locations fail as `ARCH-LAYOUT` instead of escaping the rules.
 | ARCH-01 | No file cycles among first-party files, type-only imports included (native dependency-cruiser rule). |
 | ARCH-02 | Domain may import only domain files and pure libraries; not other layers, platform, composition, other modules, Fastify, Drizzle, pg, Zod, `@forge/contracts` or `@forge/client`. |
 | ARCH-03 | Application may import only application and domain, with the same forbidden categories as ARCH-02. Runtime and type-only imports both count. |
-| ARCH-04 | Layer matrix inside a module: infrastructure and HTTP may use application and domain; the index may expose own layers; platform may not import composition, tests or modules except `platform/database/schema.ts` aggregating `modules/*/infrastructure/schema.ts`; production code may not import test-only code. |
-| ARCH-05 | Another module is reachable only through its `index.ts`, and not through its composition-only exports (names re-exported from `infrastructure` or `interface/http`). Public indexes may not use `export *`. |
+| ARCH-04 | Layer matrix inside a module: infrastructure and HTTP may use application and domain; the index may expose own layers; platform may not import composition, tests or modules except `platform/database/schema.ts` aggregating `modules/*/infrastructure/schema.ts`; production code may not import tests, test support, integration helpers, tooling or configuration, by role and not by filename suffix. |
+| ARCH-05 | Another module is reachable only through its `index.ts`, and not through its composition-only exports: index names whose origin is an `infrastructure` or `interface/http` file. Origins are followed through direct and renamed re-exports, imported bindings exported locally, `export * as`, namespace imports, re-export chains, exported declarations that reference such an import, and `require("literal")`/`import("literal")` bindings. Public indexes may not use `export *`. Limits: the analysis is syntactic and over-approximating (shadowing is ignored); origins reached only through computed expressions, `export *` chains through packages, or runtime values are not followed. |
 | ARCH-06 | No cycles between modules: file edges are collapsed to module edges (production code, type-only included) and cycles are found with Tarjan's algorithm. |
 | ARCH-07 | `apps/web` and `apps/api` must not import each other. |
 | ARCH-08 | `@forge/contracts` must not import applications, the client or module code. |

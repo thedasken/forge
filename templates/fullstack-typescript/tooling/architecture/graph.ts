@@ -15,6 +15,7 @@ export type IssueRule =
   | "ARCH-PARSER-INCOMPATIBLE"
   | "ARCH-ANALYSIS-ERROR"
   | "ARCH-RESOLUTION-ERROR"
+  | "ARCH-DYNAMIC-UNANALYZED"
   | "ARCH-EXCEPTION-INVALID";
 
 export interface Issue {

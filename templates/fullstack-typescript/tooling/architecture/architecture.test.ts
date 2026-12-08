@@ -10,9 +10,20 @@ import {
 } from "./exceptions.ts";
 import { createProject } from "./fixture.ts";
 import { analyze, inspectParser, validateGraph } from "./graph.ts";
-import { classify } from "./layout.ts";
+import {
+  classify,
+  compositionRoots,
+  isProduction,
+  type Owner,
+} from "./layout.ts";
 import { evaluate } from "./rules.ts";
-import { inventory, type SourceScan, scanFile, scanSource } from "./scan.ts";
+import {
+  dynamicIdentity,
+  inventory,
+  type SourceScan,
+  scanFile,
+  scanSource,
+} from "./scan.ts";
 
 const reference = "ARCHITECTURE.md#architecture-exceptions";
 type Files = Record<string, string | null>;
@@ -106,6 +117,7 @@ const scanOf = (...specifiers: string[]): SourceScan => ({
     names: [],
   })),
   reExports: [],
+  exportOrigins: [],
   http: [],
   dynamicUnresolved: [],
 });
@@ -244,16 +256,154 @@ export const all = [helper, contract, request];
   }
 });
 
-test("unsupported dynamic imports are reported as warnings, not analysed", async () => {
-  const result = await run({
-    [`${web}/features/two/dyn.ts`]:
-      "export const load = (name: string) => import(name);\n",
-  });
-  expectPass(result);
-  assert.deepEqual(
-    result.warnings.map((w) => w.ruleId),
-    ["ARCH-DYNAMIC-UNSUPPORTED"],
+test("statically resolvable dynamic imports and requires are analysed normally", async () => {
+  expectViolation(
+    await run({
+      [`${alpha}/domain/entity.ts`]:
+        'export const load = () => import("../application/service.js");\n',
+    }),
+    "ARCH-02",
+    `${alpha}/domain/entity.ts`,
   );
+  expectViolation(
+    await run({
+      [`${alpha}/domain/entity.ts`]:
+        'export const load = () => require("../application/service.js");\n',
+    }),
+    "ARCH-02",
+    `${alpha}/domain/entity.ts`,
+  );
+  const ok = await run({
+    [`${web}/features/two/lazy.ts`]:
+      'export const load = () => import("./secret");\n',
+  });
+  expectPass(ok);
+  assert.deepEqual(ok.warnings, []);
+});
+
+const dynamicFile = `${web}/features/two/dyn.ts`;
+const dynamicSource = "export const load = (name: string) => import(name);\n";
+const dynamicId = dynamicIdentity("import", "name");
+const approval = (to = dynamicId, from = dynamicFile) => ({
+  ruleId: "ARCH-DYNAMIC",
+  from,
+  to,
+  reason: "Locale catalogues are loaded by name from a fixed directory.",
+  reference,
+});
+
+test("unanalyzable dynamic imports and requires make the analysis incomplete by default", async () => {
+  for (const source of [
+    dynamicSource,
+    [
+      "export const load = (n: string) => import(`./x/",
+      "$",
+      "{n}.js`);\n",
+    ].join(""),
+    'export const load = (n: string) => require("./x/" + n);\n',
+    "export const load = () => import();\n",
+  ]) {
+    const result = await run({ [dynamicFile]: source });
+    assert.equal(result.status, "error", source);
+    assert.deepEqual(
+      result.issues.map((i) => i.ruleId),
+      ["ARCH-DYNAMIC-UNANALYZED"],
+    );
+    assert.equal(result.issues[0]?.file, dynamicFile);
+    assert.match(
+      result.issues[0]?.message ?? "",
+      /dynamic:(?:import|require):/,
+    );
+    assert.deepEqual(result.violations, []);
+  }
+});
+
+test("an exact approval keeps a dynamic pattern visible and is bound to its expression", async () => {
+  const approved = await run({ [dynamicFile]: dynamicSource }, [approval()]);
+  expectPass(approved);
+  assert.deepEqual(
+    approved.warnings.map((w) => [w.ruleId, w.file, w.line]),
+    [["ARCH-DYNAMIC-UNSUPPORTED", dynamicFile, 1]],
+  );
+  assert.equal(approved.applied.length, 1);
+  assert.match(approved.warnings[0]?.message ?? "", /stays unanalysed/);
+
+  // A changed expression, another file or another form is not approved,
+  // and the old approval becomes stale only once analysis is otherwise complete.
+  const changed = await run(
+    { [dynamicFile]: "export const l = (other: string) => import(other);\n" },
+    [approval()],
+  );
+  assert.equal(changed.status, "error");
+  assert.equal(changed.issues[0]?.ruleId, "ARCH-DYNAMIC-UNANALYZED");
+  const moved = await run({ [dynamicFile]: dynamicSource }, [
+    approval(dynamicId, `${web}/features/two/other.ts`),
+  ]);
+  assert.equal(moved.status, "error");
+  assert.notEqual(dynamicIdentity("require", "name"), dynamicId);
+  // One approval covers one expression, not a second dynamic call in the file.
+  const second = await run(
+    {
+      [dynamicFile]: `${dynamicSource}export const again = (x: string) => import(x + "!");\n`,
+    },
+    [approval()],
+  );
+  assert.equal(second.status, "error");
+  assert.equal(second.issues.length, 1);
+  // An unused approval is stale and blocking.
+  const stale = await run({}, [approval()]);
+  assert.equal(stale.status, "failed");
+  assert.equal(stale.stale.length, 1);
+});
+
+test("dynamic approvals cannot hide other analyzer failures or violations", async () => {
+  const withApproval = {
+    [dynamicFile]: `${dynamicSource}import "../../../lib/missing";\n`,
+  };
+  const unresolved = await run(withApproval, [approval()]);
+  assert.equal(unresolved.status, "failed");
+  assert.ok(unresolved.violations.some((v) => v.ruleId === "ARCH-12"));
+  const violating = await run(
+    {
+      [dynamicFile]: dynamicSource,
+      [`${web}/features/two/two-page.tsx`]:
+        'import { x } from "../one/hidden";\nexport const Two = x;\n',
+    },
+    [approval()],
+  );
+  expectViolation(violating, "ARCH-10", `${web}/features/two/two-page.tsx`);
+  const incomplete = await run(
+    {
+      "apps/api/package.json": JSON.stringify({
+        name: "@fx/api",
+        dependencies: { "not-installed": "1", fastify: "1", zod: "1" },
+      }),
+      [dynamicFile]: dynamicSource,
+      [`${api}/platform/config.ts`]: 'import "not-installed";\n',
+    },
+    [approval()],
+  );
+  assert.equal(incomplete.status, "error");
+  assert.ok(
+    incomplete.issues.some((i) => i.ruleId === "ARCH-RESOLUTION-ERROR"),
+  );
+});
+
+test("approval entries for dynamic patterns are validated as strictly as other exceptions", () => {
+  const root = createProject();
+  try {
+    for (const bad of [
+      approval("dynamic:import:*"),
+      approval(""),
+      { ...approval(), reason: "short" },
+      { ...approval(), reference: "missing.md" },
+      { ...approval(), from: "apps/*/src/a.ts" },
+    ])
+      assert.ok(validateExceptions([bad], root.root).errors.length > 0);
+    assert.equal(validateExceptions([approval()], root.root).errors.length, 0);
+  } finally {
+    root.dispose();
+  }
 });
 
 test("confirmed invalid imports are violations and resolver failures are incomplete", async () => {
@@ -558,6 +708,130 @@ test("ARCH-05 protects module encapsulation", async () => {
   );
   // Public business exports, composition roots and schema aggregation pass.
   expectPass(await run({ ...exposing }));
+});
+
+const betaIndexPublic =
+  'export { publicThing as beta } from "./application/api.js";\n';
+const betaImports =
+  'import { internal } from "./infrastructure/internal.js";\nimport { publicThing } from "./application/api.js";\n';
+
+test("ARCH-05 follows the origin of composition-only exports through every static export form", async () => {
+  const repo = `${alpha}/infrastructure/repository.ts`;
+  const beta = `${api}/modules/beta`;
+  const consumer = (specifier = "betaTable", from = "../../beta/index.js") =>
+    `import { ${specifier} } from "${from}";\nexport const repository = ${specifier.split(" as ").at(-1)};\n`;
+  const leaks: Record<string, Record<string, string>> = {
+    "imported symbol exported locally": {
+      [`${beta}/index.ts`]: `${betaImports}export { internal as betaTable, publicThing as beta };\n`,
+    },
+    "renamed import and renamed export": {
+      [`${beta}/index.ts`]: `import { internal as hidden } from "./infrastructure/internal.js";\n${betaIndexPublic}export { hidden as betaTable };\n`,
+    },
+    "exported constant aliasing an import": {
+      [`${beta}/index.ts`]: `${betaImports}export const betaTable = internal;\nexport { publicThing as beta };\n`,
+    },
+    "exported function wrapping an import": {
+      [`${beta}/index.ts`]: `${betaImports}export function betaTable() { return [internal]; }\nexport { publicThing as beta };\n`,
+    },
+    "local alias chain": {
+      [`${beta}/index.ts`]: `${betaImports}const one = internal;\nconst two = { one };\nexport { two as betaTable };\nexport { publicThing as beta };\n`,
+    },
+    "default import exported under a name": {
+      [`${beta}/index.ts`]: `import internal from "./infrastructure/default.js";\nexport { internal as betaTable };\n${betaIndexPublic}`,
+      [`${beta}/infrastructure/default.ts`]: "export default 4;\n",
+    },
+    "intermediate re-export chain": {
+      [`${beta}/application/barrel.ts`]:
+        'export { internal as relayed } from "../infrastructure/internal.js";\n',
+      [`${beta}/index.ts`]: `export { relayed as betaTable } from "./application/barrel.js";\n${betaIndexPublic}`,
+    },
+    "namespace import exported": {
+      [`${beta}/index.ts`]: `import * as ns from "./infrastructure/internal.js";\nexport { ns as betaTable };\n${betaIndexPublic}`,
+    },
+    "namespace re-export": {
+      [`${beta}/index.ts`]: `export * as betaTable from "./infrastructure/internal.js";\n${betaIndexPublic}`,
+    },
+    "require bound and exported": {
+      [`${beta}/index.ts`]: `const betaTable = require("./infrastructure/internal.js");\nexport { betaTable };\n${betaIndexPublic}`,
+    },
+    "inline dynamic import exported": {
+      [`${beta}/index.ts`]: `export const betaTable = import("./infrastructure/internal.js");\n${betaIndexPublic}`,
+    },
+    "HTTP layer symbol exported locally": {
+      [`${beta}/interface/http/routes.ts`]: "export const routes = 5;\n",
+      [`${beta}/index.ts`]: `import { routes } from "./interface/http/routes.js";\nexport const betaTable = routes;\n${betaIndexPublic}`,
+    },
+  };
+  for (const [name, files] of Object.entries(leaks)) {
+    const result = await run({ ...files, [repo]: consumer() });
+    assert.equal(result.status, "failed", name);
+    expectViolation(result, "ARCH-05", repo);
+  }
+  // The same chain of consumers through another module's index.
+  expectViolation(
+    await run({
+      ...leaks["imported symbol exported locally"],
+      [`${alpha}/index.ts`]:
+        'import { betaTable } from "../beta/index.js";\nexport { betaTable };\nexport { service as alpha } from "./application/service.js";\n',
+    }),
+    "ARCH-05",
+    `${alpha}/index.ts`,
+  );
+  // Namespace, default, dynamic and CommonJS consumers of an index that has
+  // composition-only exports are rejected as opaque access.
+  const exposing = leaks["imported symbol exported locally"] as Record<
+    string,
+    string
+  >;
+  for (const body of [
+    'import * as beta from "../../beta/index.js";\nexport const repository = beta;\n',
+    'export const repository = import("../../beta/index.js");\n',
+    'export const repository = require("../../beta/index.js").betaTable;\n',
+    'import beta = require("../../beta/index.js");\nexport const repository = beta;\n',
+  ])
+    expectViolation(await run({ ...exposing, [repo]: body }), "ARCH-05", repo);
+  // Renamed import of a composition-only export.
+  expectViolation(
+    await run({ ...exposing, [repo]: consumer("betaTable as renamed") }),
+    "ARCH-05",
+    repo,
+  );
+});
+
+test("ARCH-05 keeps public business exports and composition possible", async () => {
+  const repo = `${alpha}/infrastructure/repository.ts`;
+  const beta = `${api}/modules/beta`;
+  const publicForms: Record<string, string> = {
+    "import then export":
+      'import { publicThing } from "./application/api.js";\nexport { publicThing as beta };\n',
+    "alias constant": `import { publicThing } from "./application/api.js";\nexport const beta = publicThing;\n`,
+    "barrel chain through the application layer": `export { relayed as beta } from "./application/barrel.js";\n`,
+    "namespace of a business file": `import * as business from "./application/api.js";\nexport { business as beta };\n`,
+    "name defined in the index": "export const beta = 1;\n",
+    "private implementation used but not exported": `import { internal } from "./infrastructure/internal.js";\nimport { publicThing } from "./application/api.js";\nconst unused = internal;\nexport { publicThing as beta };\nvoid unused;\n`,
+  };
+  for (const [name, index] of Object.entries(publicForms)) {
+    const result = await run({
+      [`${beta}/application/barrel.ts`]:
+        'export { publicThing as relayed } from "./api.js";\n',
+      [`${beta}/index.ts`]: index,
+      [repo]:
+        'import { beta } from "../../beta/index.js";\nexport const repository = beta;\n',
+    });
+    assert.equal(
+      result.status,
+      "passed",
+      `${name}: ${JSON.stringify(found(result))}`,
+    );
+  }
+  // Composition roots may use composition-only exports of any module.
+  expectPass(
+    await run({
+      [`${beta}/index.ts`]: `${betaImports}export { internal as betaTable, publicThing as beta };\n`,
+      [`${api}/server.ts`]:
+        'import { betaTable } from "./modules/beta/index.js";\nexport const server = betaTable;\n',
+    }),
+  );
 });
 
 test("ARCH-06 rejects module cycles without file cycles and covers new modules", async () => {
@@ -949,6 +1223,135 @@ test("scanSource recognises the same HTTP subset syntactically", () => {
 });
 
 // --- Layout, source roles and exceptions -------------------------------
+
+test("only explicitly listed files are composition roots", async () => {
+  assert.deepEqual([...compositionRoots].sort(), [
+    `${api}/app.ts`,
+    `${api}/server.ts`,
+  ]);
+  for (const root of compositionRoots)
+    assert.equal(classify(root)?.kind, "composition");
+  // The base project's roots compose modules, platform and adapters.
+  expectPass(await run());
+  expectPass(
+    await run({
+      [`${api}/server.ts`]: `import { alpha } from "./modules/alpha/index.js";
+import { repository } from "./modules/alpha/infrastructure/repository.js";
+import { config } from "./platform/config.js";
+export const server = [alpha, repository, config];
+`,
+    }),
+  );
+  // An arbitrary root-level business service gets no composition privileges.
+  const billing = `${api}/billing.ts`;
+  const files = {
+    [billing]:
+      'import { repository } from "./modules/alpha/infrastructure/repository.js";\nexport const billing = repository;\n',
+  };
+  const result = await run(files);
+  expectViolation(result, "ARCH-LAYOUT", billing, billing);
+  assert.equal(classify(billing), undefined);
+  assert.equal(classify(`${api}/billing.mts`), undefined);
+  assert.equal(classify(`${api}/server.tsx`), undefined);
+  // It cannot become composition by being imported either.
+  expectViolation(
+    await run({
+      ...files,
+      [`${api}/server.ts`]:
+        'import { billing } from "./billing.js";\nexport const server = billing;\n',
+    }),
+    "ARCH-LAYOUT",
+    billing,
+  );
+  // Root-level tests remain tests, never production composition.
+  assert.equal(classify(`${api}/billing.test.ts`)?.test, true);
+  assert.equal(
+    isProduction(classify(`${api}/billing.test.ts`) as Owner),
+    false,
+  );
+  // The web entry point is explicit as well.
+  assert.equal(classify(`${web}/main.tsx`)?.kind, "app");
+  expectViolation(
+    await run({ [`${web}/bootstrap.tsx`]: "export const b = 1;\n" }),
+    "ARCH-LAYOUT",
+    `${web}/bootstrap.tsx`,
+  );
+  expectViolation(
+    await run({ [`${web}/main.ts`]: "export const b = 1;\n" }),
+    "ARCH-LAYOUT",
+    `${web}/main.ts`,
+  );
+});
+
+test("production code cannot use tests, integration helpers, tooling or configuration as an intermediary", async () => {
+  const helpers = {
+    "test-only module support": `${alpha}/testing/support.ts`,
+    "API test support": `${api}/testing/support.ts`,
+    "integration helper": "apps/api/integration/support.ts",
+    "development tooling": "apps/api/tooling/support.ts",
+    "workspace configuration": "apps/api/drizzle.config.ts",
+    "web test support": "apps/web/test/support.ts",
+  };
+  const importers: Record<string, string> = {
+    "composition root": `${api}/server.ts`,
+    "platform file": `${api}/platform/config.ts`,
+    "module application": `${alpha}/application/service.ts`,
+    "module index": `${alpha}/index.ts`,
+    "web app": `${web}/app/routes.tsx`,
+    "web feature": `${web}/features/two/two-page.tsx`,
+  };
+  const reach = (from: string, to: string) => {
+    const base = from.split("/").slice(0, -1);
+    const target = to.split("/");
+    while (base.length && base[0] === target[0]) {
+      base.shift();
+      target.shift();
+    }
+    return `${base.map(() => "..").join("/") || "."}/${target.join("/")}`.replace(
+      /\.tsx?$/,
+      ".js",
+    );
+  };
+  for (const [helperName, helper] of Object.entries(helpers))
+    for (const [importerName, importer] of Object.entries(importers)) {
+      const web_ =
+        helper.startsWith("apps/web") !== importer.startsWith("apps/web");
+      if (web_) continue;
+      const result = await run({
+        [helper]: "export const support = 1;\n",
+        [importer]: `import { support } from "${reach(importer, helper)}";\nexport const x = support;\n`,
+      });
+      assert.equal(result.status, "failed", `${importerName} -> ${helperName}`);
+      assert.ok(
+        result.violations.some((v) => v.from === importer && v.to === helper),
+        `${importerName} -> ${helperName}: ${JSON.stringify(found(result))}`,
+      );
+    }
+  // Roles, not filename suffixes: a .test.ts file is no different.
+  expectViolation(
+    await run({
+      "apps/api/integration/support.test.ts": "export const support = 1;\n",
+      [`${api}/server.ts`]:
+        'import { support } from "../integration/support.test.js";\nexport const server = support;\n',
+    }),
+    "ARCH-04",
+    `${api}/server.ts`,
+  );
+  // Tests, integration and tooling may import production code and each other
+  // where their roles permit it; ambient declarations stay importable.
+  expectPass(
+    await run({
+      "apps/api/integration/support.ts": `import { app } from "../src/app.js";\nexport const support = app;\n`,
+      "apps/api/integration/db.test.ts": `import { support } from "./support.js";\nimport { server } from "../src/server.js";\nexport const t = [support, server];\n`,
+      "apps/api/tooling/export.ts": `import { app } from "../src/app.js";\nimport { fixture } from "../src/testing/fixture.js";\nimport "../src/modules/alpha/testing/fake.js";\nexport const e = [app, fixture];\n`,
+      "apps/api/drizzle.config.ts": `import { table } from "./src/modules/alpha/infrastructure/schema.js";\nexport default table;\n`,
+      [`${api}/env.d.ts`]: "declare const flag: boolean;\n",
+      [`${api}/platform/config.ts`]: `import "../env.js";\nimport { z } from "zod";\nexport const config = z.string();\n`,
+    }),
+  );
+  // Schema aggregation and application composition remain supported.
+  expectPass(await run());
+});
 
 test("files outside the documented layout are reported", async () => {
   for (const file of [

@@ -133,17 +133,17 @@ SH
     cp "$scratch/$variant-clean-index" .git/index
   }
   arch_case() {
-    local name=$1 rule=$2
+    local name=$1 rule=$2 code=${3:-1} status=${4:-failed}
     cp .git/index "$scratch/$variant-arch-index"
-    expect_run 1 "arch-$name" verify --check architecture
+    expect_run "$code" "arch-$name" verify --check architecture
     cmp .git/index "$scratch/$variant-arch-index"
-    node --input-type=module - "$scratch/$variant-arch-$name.json" "$rule" <<'JS'
+    node --input-type=module - "$scratch/$variant-arch-$name.json" "$rule" "$status" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const [file, rule] = process.argv.slice(2);
+const [file, rule, status] = process.argv.slice(2);
 const report = JSON.parse(readFileSync(file, "utf8"));
 const check = report.checks.find(({ id }) => id === "architecture");
-assert.equal(check.status, "failed");
+assert.equal(check.status, status);
 assert(check.diagnostics.some(({ ruleId }) => ruleId === rule), `${rule} not reported`);
 assert(!check.diagnostics.some(({ ruleId }) => ruleId === "ARCH-GRAPH-INCOMPLETE"));
 JS
@@ -174,6 +174,21 @@ JS
   arch_case frontend-backend ARCH-07
   printf 'import "left-pad";\nexport const pad = 1;\n' >apps/api/src/platform/pad.ts
   arch_case undeclared-dependency ARCH-12
+  # Review follow-up: indirect public exports, implicit composition roots,
+  # production imports of integration or tooling helpers, unanalyzable dynamics.
+  mkdir -p apps/api/src/modules/probe-a/infrastructure apps/api/src/modules/probe-a/application apps/api/src/modules/probe-b/infrastructure
+  printf 'export const secret = 1;\n' >apps/api/src/modules/probe-a/infrastructure/secret.ts
+  printf 'export const value = 1;\n' >apps/api/src/modules/probe-a/application/value.ts
+  printf 'import { secret } from "./infrastructure/secret.js";\nimport { value } from "./application/value.js";\nconst exposed = secret;\nexport { exposed as probeSecret, value };\n' >apps/api/src/modules/probe-a/index.ts
+  printf 'import { probeSecret } from "../../probe-a/index.js";\nexport const adapter = probeSecret;\n' >apps/api/src/modules/probe-b/infrastructure/adapter.ts
+  arch_case indirect-export ARCH-05
+  printf 'export const billing = 1;\n' >apps/api/src/billing.ts
+  arch_case root-level-service ARCH-LAYOUT
+  printf 'export const helper = 1;\n' >apps/api/integration/helper.ts
+  printf 'import "../integration/helper.js";\n' | cat - apps/api/src/app.ts >apps/api/src/app.ts.new && mv apps/api/src/app.ts.new apps/api/src/app.ts
+  arch_case integration-helper ARCH-04
+  printf 'export const load = (name: string) => import(name);\n' >apps/web/src/lib/dynamic-load.ts
+  arch_case dynamic-computed ARCH-DYNAMIC-UNANALYZED 2 error
   # A new module and feature that follow the layout need no verifier change.
   mkdir -p apps/api/src/modules/probe/domain apps/web/src/features/probe
   printf 'export const probe = 1;\n' >apps/api/src/modules/probe/domain/probe.ts

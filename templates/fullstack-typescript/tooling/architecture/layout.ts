@@ -14,7 +14,7 @@ export type Kind =
   | "entry" // modules/<m>/index.ts
   | "module-testing" // modules/<m>/testing/**
   | "platform"
-  | "composition" // non-test files directly in apps/api/src
+  | "composition" // the explicit composition roots (see compositionRoots)
   | "api-testing" // apps/api/src/testing/**
   | "api-tooling" // apps/api/tooling/**
   | "api-integration" // apps/api/integration/**
@@ -51,6 +51,20 @@ export interface Owner {
 export const sourceExtensions = [".ts", ".tsx", ".mts", ".cts"] as const;
 
 const testFile = /\.(?:test|spec)\.[cm]?tsx?$/;
+
+/**
+ * The only production files that may assemble modules, platform and adapters.
+ * A root-level source file is never a composition root by location: adding one
+ * is an architectural policy change made here after human review, and an
+ * unlisted file directly in apps/api/src fails as ARCH-LAYOUT.
+ */
+export const compositionRoots: ReadonlySet<string> = new Set([
+  "apps/api/src/app.ts",
+  "apps/api/src/server.ts",
+]);
+
+/** The one web entry point; other root-level web files are not composition. */
+const webEntry = "apps/web/src/main.tsx";
 
 /** Directories that are never source: dependencies, builds, reports, artifacts. */
 export const excludedDirectories: ReadonlySet<string> = new Set([
@@ -90,6 +104,7 @@ function owner(
       isTest ||
       kind === "module-testing" ||
       kind === "api-testing" ||
+      kind === "api-integration" ||
       kind === "web-test-support" ||
       kind === "client-test" ||
       kind === "client-test-generated",
@@ -102,7 +117,9 @@ function classifyApi(path: string, rest: string[]): Owner | undefined {
   const file = rest.at(-1) ?? "";
   if (top === "src") {
     const [dir, ...inner] = tail;
-    if (tail.length === 1 && /\.[cm]?tsx?$/.test(file))
+    if (compositionRoots.has(path)) return owner("api", "composition", path);
+    // Root-level tests exercise the composition roots; they are never production.
+    if (tail.length === 1 && testFile.test(file))
       return owner("api", "composition", path);
     if (dir === "platform" && inner.length > 0)
       return owner("api", "platform", path);
@@ -131,11 +148,9 @@ function classifyApi(path: string, rest: string[]): Owner | undefined {
 
 function classifyWeb(path: string, rest: string[]): Owner | undefined {
   const [top, ...tail] = rest;
-  const file = rest.at(-1) ?? "";
   if (top === "src") {
     const [dir, ...inner] = tail;
-    if (tail.length === 1 && /^main\.[cm]?tsx?$/.test(file))
-      return owner("web", "app", path);
+    if (path === webEntry) return owner("web", "app", path);
     if (dir === "app" && inner.length > 0) return owner("web", "app", path);
     if (dir === "components" && inner[0] === "ui" && inner.length > 1)
       return owner("web", "shared-ui", path);
@@ -214,7 +229,11 @@ export function layerLabel(value: Owner): string {
   return value.unit ? `${value.kind}:${value.unit}` : value.kind;
 }
 
-/** Production code: not a test, test support, tooling or configuration. */
+/**
+ * Production code: not a test, test support, integration helper, tooling or
+ * configuration. Production code may import only production code (and
+ * ambient declarations); see ARCH-04/10 in rules.ts.
+ */
 export function isProduction(value: Owner): boolean {
   return (
     !value.test &&

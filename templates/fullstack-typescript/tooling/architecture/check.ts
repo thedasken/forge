@@ -15,7 +15,12 @@ import {
   validateGraph,
 } from "./graph.ts";
 import { classify, workspaceOf } from "./layout.ts";
-import { evaluate, type Manifest, type Violation } from "./rules.ts";
+import {
+  dynamicRemediation,
+  evaluate,
+  type Manifest,
+  type Violation,
+} from "./rules.ts";
 import { inventory, type SourceScan, scanFile } from "./scan.ts";
 
 export const maxReported = 200;
@@ -154,28 +159,55 @@ export async function verifyArchitecture(
     });
     lap("rules");
     result.issues.push(...outcome.issues);
+    // Unanalyzable dynamic dependencies are unverified edges: incomplete
+    // analysis unless this exact expression is approved in the registry.
+    const dynamic: Violation[] = [];
     for (const [file, scan] of scans)
-      for (const line of scan.dynamicUnresolved)
-        result.warnings.push({
-          ruleId: "ARCH-DYNAMIC-UNSUPPORTED",
-          file,
-          line,
-          message:
-            "Dynamic import or require with a non-literal argument is not analysed.",
+      for (const finding of scan.dynamicUnresolved) {
+        const shown =
+          finding.expression.length > 100
+            ? `${finding.expression.slice(0, 100)}...`
+            : finding.expression;
+        dynamic.push({
+          ruleId: "ARCH-DYNAMIC",
+          from: file,
+          to: finding.identity,
+          line: finding.line,
+          message: `${finding.form === "import" ? "import()" : "require()"} with a non-literal argument (${shown || "no argument"}) cannot be analysed.`,
+          remediation: dynamicRemediation,
         });
+      }
 
     const { remaining, applied, unused } = applyExceptions(
-      outcome.violations,
+      [...outcome.violations, ...dynamic],
       exceptions,
     );
     result.applied = applied.map(({ exception }) => ({ ...exception }));
+    for (const { violation } of applied)
+      if (violation.ruleId === "ARCH-DYNAMIC")
+        result.warnings.push({
+          ruleId: "ARCH-DYNAMIC-UNSUPPORTED",
+          file: violation.from,
+          line: violation.line as number,
+          message: `Approved dynamic dependency stays unanalysed: ${violation.message} (${violation.to})`,
+        });
+    for (const violation of remaining)
+      if (violation.ruleId === "ARCH-DYNAMIC")
+        result.issues.push({
+          ruleId: "ARCH-DYNAMIC-UNANALYZED",
+          file: violation.from,
+          message: `${violation.message} Line ${violation.line}; approval identity ${violation.to}.`,
+        });
+    const blocking = remaining.filter(
+      (violation) => violation.ruleId !== "ARCH-DYNAMIC",
+    );
     if (result.issues.length === 0) result.stale = unused;
-    result.omitted = Math.max(0, remaining.length - maxReported);
-    result.violations = remaining.slice(0, maxReported);
+    result.omitted = Math.max(0, blocking.length - maxReported);
+    result.violations = blocking.slice(0, maxReported);
     result.status =
       result.issues.length > 0
         ? "error"
-        : remaining.length > 0 || result.stale.length > 0
+        : blocking.length > 0 || result.stale.length > 0
           ? "failed"
           : "passed";
     return result;

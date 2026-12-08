@@ -119,12 +119,49 @@ test("a confirmed violation fails with a stable rule, location and remediation",
   assert.equal(stale.diagnostics[0]?.ruleId, "ARCH-EXCEPTION-STALE");
 });
 
+test("an approved dynamic dependency stays a visible warning and an applied approval", () => {
+  const verdict = classifyArchitecture(
+    output(
+      {
+        ...base,
+        applied: [
+          {
+            ruleId: "ARCH-DYNAMIC",
+            from: "a.ts",
+            to: "dynamic:import:0123456789ab",
+            reason: "Locale catalogues are loaded by name.",
+            reference: "ARCHITECTURE.md#architecture-exceptions",
+          },
+        ],
+        warnings: [
+          {
+            ruleId: "ARCH-DYNAMIC-UNSUPPORTED",
+            file: "a.ts",
+            line: 2,
+            message: "Approved dynamic dependency stays unanalysed.",
+          },
+        ],
+      },
+      0,
+    ),
+  );
+  assert.equal(verdict.status, "passed");
+  assert.deepEqual(
+    verdict.diagnostics.map((d) => [d.severity, d.ruleId]),
+    [
+      ["warning", "ARCH-DYNAMIC-UNSUPPORTED"],
+      ["info", "ARCH-EXCEPTION-APPLIED"],
+    ],
+  );
+});
+
 test("analyzer and configuration failures are incomplete, never passed or failed", () => {
   for (const ruleId of [
     "ARCH-GRAPH-INCOMPLETE",
     "ARCH-PARSER-INCOMPATIBLE",
     "ARCH-ANALYSIS-ERROR",
     "ARCH-RESOLUTION-ERROR",
+    "ARCH-DYNAMIC-UNANALYZED",
     "ARCH-EXCEPTION-INVALID",
   ]) {
     const verdict = classifyArchitecture(

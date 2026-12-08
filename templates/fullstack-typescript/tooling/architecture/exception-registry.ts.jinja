@@ -3,6 +3,8 @@ import type { ArchitectureException } from "./exceptions.ts";
 // Centralized, reviewed architecture exceptions. Each entry suppresses exactly
 // one rule, source and target. Adding or changing an entry requires human
 // review of its justification (see ARCHITECTURE.md#architecture-exceptions).
+// An approval for an unanalyzable dynamic import()/require() uses the rule
+// "ARCH-DYNAMIC", the exact file and the printed `dynamic:<form>:<hash>` target.
 const reference = "ARCHITECTURE.md#architecture-exceptions";
 const client = "packages/client/test/client.test.ts";
 const fixture =

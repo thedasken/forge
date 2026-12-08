@@ -93,13 +93,18 @@ const remediation: Record<string, string> = {
     "Declare the dependency in the importing workspace manifest, or fix the import path.",
   "ARCH-13":
     "Call the backend through the generated @forge/client instead of direct HTTP access.",
+  "ARCH-DYNAMIC":
+    "Use a string-literal import()/require(), or approve this exact expression in tooling/architecture/exception-registry.ts with a reviewed reference.",
   "ARCH-LAYOUT":
     "Move the file into the documented layout, or extend tooling/architecture/layout.ts after human review.",
 };
 
-export const knownRules = Object.keys(remediation).filter((id) =>
-  /^ARCH-\d\d$/.test(id),
+/** Rules an exception may name: ARCH-01..13 and approved dynamic expressions. */
+export const knownRules = Object.keys(remediation).filter(
+  (id) => /^ARCH-\d\d$/.test(id) || id === "ARCH-DYNAMIC",
 );
+
+export const dynamicRemediation = remediation["ARCH-DYNAMIC"] as string;
 
 function packageName(specifier: string): string {
   const parts = specifier.split("/");
@@ -405,11 +410,18 @@ export function evaluate(context: Context): Outcome {
       contracts: "ARCH-08",
       client: "ARCH-09",
     };
-    if (isProduction(source) && target.testOnly)
-      return report(
-        areaRule[source.area] as string,
-        "Production code must not import test-only code.",
-      );
+    if (isProduction(source) && !isProduction(target)) {
+      // Roles, not filename suffixes: helpers in test, integration, tooling or
+      // configuration locations are never production dependencies. Ambient
+      // declarations carry no runtime code and stay importable.
+      if (target.kind !== "declaration")
+        return report(
+          areaRule[source.area] as string,
+          target.testOnly
+            ? "Production code must not import test-only code."
+            : `Production code must not import ${target.kind === "config" ? "configuration" : target.kind === "api-tooling" ? "development tooling" : "non-production"} code.`,
+        );
+    }
 
     if (source.area === "api" && target.area === "api")
       return apiRules(file, source, path, target, dependency, report);
@@ -591,20 +603,63 @@ export function evaluate(context: Context): Outcome {
     );
   }
 
-  /** Names a module's index re-exports from its HTTP or infrastructure layers. */
+  /**
+   * Names a module's index exports whose origin is an infrastructure or HTTP
+   * file: direct or renamed re-exports, imported bindings exported locally,
+   * namespace exports, re-export chains through other files, and local
+   * declarations that reference such an import. Origins are followed through
+   * statically resolvable import specifiers only.
+   */
   function compositionOnly(entry: string): string[] {
-    const names: string[] = [];
-    const dependencies = graph.modules.get(entry)?.dependencies ?? [];
-    for (const reExport of scans.get(entry)?.reExports ?? []) {
-      const layer = owners.get(
-        dependencies.find(
-          (dependency) => dependency.specifier === reExport.specifier,
-        )?.resolved ?? "",
-      )?.kind;
-      if (layer === "http" || layer === "infrastructure")
-        names.push(reExport.exported);
+    const names = new Set<string>();
+    for (const record of scans.get(entry)?.exportOrigins ?? []) {
+      if (record.exported === "*") continue; // wildcards are ARCH-05 on their own
+      if (
+        record.origins.some((origin) =>
+          reaches(
+            resolveFrom(entry, origin.specifier),
+            origin.original,
+            new Set(),
+          ),
+        )
+      )
+        names.add(record.exported);
     }
-    return names;
+    return [...names];
+  }
+
+  function resolveFrom(file: string, specifier: string): string | undefined {
+    return graph.modules
+      .get(file)
+      ?.dependencies.find((dependency) => dependency.specifier === specifier)
+      ?.resolved;
+  }
+
+  /** True when `name` of `file` originates in an infrastructure or HTTP file. */
+  function reaches(
+    file: string | undefined,
+    name: string,
+    seen: Set<string>,
+  ): boolean {
+    if (file === undefined || seen.has(`${file}\0${name}`)) return false;
+    seen.add(`${file}\0${name}`);
+    const kind = owners.get(file)?.kind;
+    if (kind === "http" || kind === "infrastructure") return true;
+    const records = scans.get(file)?.exportOrigins ?? [];
+    return records
+      .filter(
+        (record) =>
+          name === "*" || record.exported === name || record.exported === "*",
+      )
+      .some((record) =>
+        record.origins.some((origin) =>
+          reaches(
+            resolveFrom(file, origin.specifier),
+            record.exported === "*" && name !== "*" ? name : origin.original,
+            seen,
+          ),
+        ),
+      );
   }
 
   function entryWildcards(file: string, source: Owner) {

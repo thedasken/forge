@@ -6,12 +6,14 @@ const violationRules = new Set([
     (_, index) => `ARCH-${String(index + 1).padStart(2, "0")}`,
   ),
   "ARCH-LAYOUT",
+  "ARCH-DYNAMIC",
 ]);
 const issueRules = new Set([
   "ARCH-GRAPH-INCOMPLETE",
   "ARCH-PARSER-INCOMPATIBLE",
   "ARCH-ANALYSIS-ERROR",
   "ARCH-RESOLUTION-ERROR",
+  "ARCH-DYNAMIC-UNANALYZED",
   "ARCH-EXCEPTION-INVALID",
 ]);
 const maxItems = 1000;
@@ -26,6 +28,8 @@ const issueRemediation: Record<string, string> = {
     "Check the frozen installation and tsconfig paths so every valid import resolves.",
   "ARCH-ANALYSIS-ERROR":
     "Check the architecture tooling installation and rerun verification.",
+  "ARCH-DYNAMIC-UNANALYZED":
+    "Use a string-literal import()/require(), or approve this exact expression in tooling/architecture/exception-registry.ts with a reviewed reference.",
 };
 
 const text = (value: unknown, max = 600): value is string =>

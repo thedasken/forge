@@ -6,7 +6,11 @@ export interface ArchitectureException {
   ruleId: string;
   /** Exact project-relative source file. */
   from: string;
-  /** Exact project-relative target file, package name or finding identity. */
+  /**
+   * Exact project-relative target file, package name or finding identity. For
+   * ARCH-DYNAMIC it is the `dynamic:<import|require>:<hash>` identity of one
+   * exact argument expression, as printed by the incomplete-analysis issue.
+   */
   to: string;
   reason: string;
   /** Versioned justification: a repository-relative Markdown path, optionally with #anchor. */
@@ -48,7 +52,7 @@ export function validateExceptions(
     const problems: string[] = [];
     if (!knownRules.includes(exception.ruleId))
       problems.push(
-        `rule "${exception.ruleId}" is unknown or not an enforceable rule (ARCH-01 to ARCH-13)`,
+        `rule "${exception.ruleId}" is unknown or not an enforceable rule (ARCH-01 to ARCH-13, ARCH-DYNAMIC)`,
       );
     for (const field of ["from", "to"] as const) {
       const value = exception[field];
