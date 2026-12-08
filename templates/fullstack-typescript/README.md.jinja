@@ -70,22 +70,98 @@ pnpm verify:list
 pnpm verify:fast
 pnpm verify
 pnpm verify:full
+pnpm verify:doctor
+pnpm verify:doctor --profile fast --json
+pnpm verify:doctor --profile standard
+pnpm verify:doctor --profile full
 pnpm test:verification
 ```
 
-Fast, Standard and Full are cumulative. V01 executes the existing lint
-script. Other required checks appear as skipped with the ticket that supplies
-them, so all three profiles are incomplete. A targeted run covers the
-requested checks and their prerequisites. Repeat `--check` to select
-multiple IDs. `--concurrency N` defaults to 2. Exclusive resources are
-held within a single run.
+Fast, Standard and Full are cumulative. Required checks assigned to later
+tickets are still pending, so application profiles remain incomplete. A
+targeted run includes the requested checks and their prerequisites. Targeted
+lint needs the pinned Node.js and pnpm versions and the project-local Biome
+executable. Repeat `--check` to select multiple IDs. `--concurrency N` defaults
+to 2. Exclusive resources are held within a single run.
+
+Doctor defaults to Standard and runs only environment checks. A successful
+Doctor run certifies the selected environment checks. The JSON report includes
+`"mode": "doctor"`. A missing resource is an error. A required check assigned
+to a later ticket is skipped, with its ticket in the reason.
+
+| Profile | Environment checks added |
+| --- | --- |
+| Fast | Exact toolchain pins, Biome executable, direct workspace dependencies, lockfile importers and report directory access |
+| Standard | Docker CLI and configured daemon access, Compose plugin and the local PostgreSQL image from `compose.yaml` |
+| Full | Pinned Dockerfile base images and the browser prerequisite assigned to V07 |
+
+Environment probes are read-only and use local resources. Provision missing
+packages, images or daemon access manually. Fast discovers the project root and
+workspace projects from the patterns pnpm reads from `pnpm-workspace.yaml`.
+The inventory supports positive, relative patterns with literal path segments,
+whole-segment `*` and at most one whole-segment `**` per pattern. Workspace
+manifests use `package.json` in canonical directories with letters, digits,
+underscores, dots and hyphens. Discovery excludes hidden directories and
+installed dependency directories. Both the project listing and lockfile-only
+listing must contain exactly one entry per discovered project and agree with
+its manifest name. An ambiguous or incomplete inventory or an unsupported
+pattern makes verification incomplete. The lockfile check compares direct
+resolved versions and `workspace:*` links. The installation check reads direct
+required dependency manifests and checks workspace symlink targets and native
+tool executable links. The listing lacks some original specifiers and lockfile
+settings and does not prove that an empty project has a raw lockfile importer.
+Use a clean frozen install to validate the full resolution and installation.
+
+Image checks support the template's literal declarations. Use one unquoted,
+digest-pinned `image:` under the `postgres` service in `compose.yaml`. The
+Dockerfile uses single-line `FROM <digest-pinned-image-or-earlier-stage> AS
+<stage>` instructions with unique stage names. These probes inspect the
+declared image digests on the selected daemon. Image interpolation, Compose
+overrides and dynamic Dockerfile bases are outside this check's scope.
+
+The authoritative pins are `engines.node` and `packageManager` in
+`package.json`. Doctor compares them with the current runtime and local pnpm
+and checks the corresponding `.nvmrc` and Dockerfile declarations.
+
+The generated workspace sets `pmOnFail: ignore` and
+`verifyDepsBeforeRun: false` for pnpm. The first disables pnpm's own project
+version check and bootstrap lockfile writes. The second disables the dependency
+check and automatic reconciliation that normally precede `pnpm run` and
+`pnpm exec`. These settings also apply to ordinary development commands. Select
+the exact pinned Node.js and pnpm before development or installation. Forge
+enforces the pins during verification. Install dependencies explicitly with
+`pnpm install --frozen-lockfile`. Frozen installation still rejects manifest
+and lockfile mismatches.
+
+If the pnpm launcher fails before Doctor starts, invoke the CLI from the
+project root with a locally available Node.js that can execute its TypeScript
+entry point.
+
+```sh
+node tooling/verification/cli.ts --doctor --profile fast --json
+```
+
+If Node.js is missing or cannot load the entry point, use `command -v node pnpm`
+and `node --version`, then compare with `package.json` and `.nvmrc`. To inspect
+a locally installed pnpm without version switching, run the following and
+compare with `packageManager`. A shim without a cached runtime can still fail.
+
+```sh
+COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_AUTO_PIN=0 \
+  PNPM_CONFIG_PM_ON_FAIL=ignore PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
+  npm_config_manage_package_manager_versions=false pnpm --version
+```
+
+An external pnpm shim can resolve its own runtime before the
+engine starts. Use the direct Node.js entry point to bypass that launcher when
+diagnosing missing or incompatible tooling offline.
 
 Each run writes `.forge/verification/runs/<runId>/report.json`. With
 `--json`, stdout contains one document and verbose tool output goes to
 stderr. `verify:list --json` returns the check catalog and invalid requests
 return a JSON error object. The Biome adapter recognizes source errors from
 the pinned tool's JSON reporter. For original source locations and messages,
-run `pnpm lint`. Verbose output can include raw source diagnostics and is
+run `pnpm lint`. Environment probes emit only selected diagnostic fields. Verbose lint output can include raw source diagnostics and is
 captured up to 1 MiB per stream.
 
 | Exit | Meaning |

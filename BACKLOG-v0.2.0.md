@@ -39,8 +39,9 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 - Acceptation : tests déterministes du moteur ; aucun contrôle obligatoire manquant ne donne 0 ; aucune modification des sources.
 
 ## V02 — Environment/doctor
-- Preflight ciblé par dépendance ; pins Node/pnpm, lockfile, Docker/Compose, navigateur, images, permissions et config. Doctor sans auto-install.
-- Acceptation : runtime divergent signalé selon politique stricte à préciser en V02 à partir des écarts V00 ; Docker absent ne bloque pas lint/unit ; message actionnable sans secret.
+- Décisions approuvées : alignement exact sur `engines.node` et `packageManager`, cohérence avec `.nvmrc` et le Dockerfile, prérequis granulaires dans le graphe existant.
+- Doctor par profil, diagnostic humain et JSON avec remédiation manuelle. Vérification hors ligne des ressources locales et comparaison du lockfile et des dépendances directes sans installation, téléchargement, mise à jour ou réparation automatique.
+- Acceptation : Docker absent ne bloque pas lint. Une version incompatible bloque les contrôles concernés. Un prérequis obligatoire manquant ou en attente donne 2. Les preuves distinguent contrôles locaux, scénarios simulés et installation gelée complète en V13. Le navigateur relève de V07.
 
 ## V03 — Contrats
 - Réutiliser tooling/check-contracts.mjs et génération offline. Vérifier absence de drift sans écraser un worktree dirty ; intégrer Standard/Full et commande native.

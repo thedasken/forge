@@ -298,7 +298,7 @@ function fixtureCli(t: TestContext, checks: Check[], executor: string) {
   });
   writeFileSync(
     join(engine, "checks.ts"),
-    `export const checks = ${JSON.stringify(checks)};`,
+    `export const createChecks = () => ${JSON.stringify(checks)};`,
   );
   writeFileSync(join(engine, "process.ts"), executor);
   return (...args: string[]) => {
@@ -399,9 +399,7 @@ test("rejects optional-only profiles and preserves targeted and mixed selections
   assert.equal(mixedReport.checks[1].status, "passed");
 });
 
-test("real SIGINT writes a partial report and kills a TERM-resistant descendant with closed stdio", {
-  timeout: 8_000,
-}, async (t) => {
+async function assertSignalTeardown(t: TestContext, doctor: boolean) {
   const cwd = mkdtempSync(join(tmpdir(), "forge-verification-"));
   const server = createServer();
   t.after(() => {
@@ -413,11 +411,18 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   const address = server.address();
   assert(address && typeof address !== "string");
 
-  // Bypass pnpm's own signal handling so the signal reaches the real CLI.
-  const wrapper = join(cwd, "pnpm");
-  writeFileSync(wrapper, '#!/bin/sh\nexec "$FORGE_NODE" "$FORGE_FIXTURE"\n', {
-    mode: 0o700,
+  // Exercise the real CLI and process runner with a controlled check catalog.
+  const engine = join(cwd, "engine");
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), engine, {
+    recursive: true,
   });
+  writeFileSync(
+    join(engine, "checks.ts"),
+    `export const createChecks = () => [
+      { id: "lint", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, command: [process.execPath, process.env.FORGE_FIXTURE], timeoutMs: 5_000 },
+      { id: "unit", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, unavailable: "fixture" },
+    ];`,
+  );
   const fixture = fileURLToPath(
     new URL("./fixtures/process-tree.mjs", import.meta.url),
   );
@@ -426,13 +431,19 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   t.after(() => controller.abort());
   const child = spawn(
     process.execPath,
-    [cli, "--json", "--check", "lint", "--check", "unit", "--concurrency", "1"],
+    [
+      join(engine, "cli.ts"),
+      "--json",
+      ...(doctor
+        ? ["--doctor", "--profile", "fast"]
+        : ["--check", "lint", "--check", "unit"]),
+      "--concurrency",
+      "1",
+    ],
     {
       cwd,
       env: {
         ...process.env,
-        PATH: `${cwd}:${process.env.PATH}`,
-        FORGE_NODE: process.execPath,
         FORGE_FIXTURE: fixture,
         FORGE_FIXTURE_PORT: String(address.port),
       },
@@ -460,6 +471,8 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   await killed;
   assert.equal(markers, "ready\nTERM\n");
   const report = JSON.parse(stdout);
+  assert.equal(report.mode, doctor ? "doctor" : undefined);
+  assert.equal(report.exitCode, 130);
   assert.equal(report.interruption, "SIGINT");
   assert.equal(report.status, "incomplete");
   assert.equal(report.complete, false);
@@ -473,4 +486,20 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
     ),
     report,
   );
-});
+}
+
+test(
+  "real SIGINT writes a partial report and kills a TERM-resistant descendant with closed stdio",
+  {
+    timeout: 8_000,
+  },
+  (t) => assertSignalTeardown(t, false),
+);
+
+test(
+  "Doctor writes its partial JSON report on SIGINT and exits 130",
+  {
+    timeout: 8_000,
+  },
+  (t) => assertSignalTeardown(t, true),
+);
