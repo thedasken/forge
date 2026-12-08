@@ -32,6 +32,12 @@
       "matchPackageNames": ["pnpm"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "pnpm runtime"
+    },
+    {
+      "description": "dependency-cruiser does not support TypeScript 7; the isolated analyzer workspace stays on TypeScript 6",
+      "matchFileNames": ["tooling/architecture/package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
     }
   ],
   "customManagers": [

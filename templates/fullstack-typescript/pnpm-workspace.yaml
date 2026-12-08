@@ -1,6 +1,8 @@
 packages:
   - "apps/*"
   - "packages/*"
+  # Isolated parser tooling: TypeScript 6 for dependency-cruiser only.
+  - "tooling/architecture"
 allowBuilds:
   esbuild@0.28.2: true
   esbuild@0.18.20: true
@@ -8,3 +10,10 @@ allowBuilds:
 # Keep diagnostic scripts usable without pnpm provisioning or repairing the workspace.
 pmOnFail: ignore
 verifyDepsBeforeRun: false
+# dependency-cruiser loads TypeScript by name at runtime and does not declare
+# it. Declaring the peer makes pnpm resolve it from tooling/architecture
+# (TypeScript 6) instead of the hoisted application TypeScript 7.
+packageExtensions:
+  dependency-cruiser:
+    peerDependencies:
+      typescript: ">=6.0.3 <7"

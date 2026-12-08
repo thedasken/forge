@@ -14,10 +14,11 @@
     "verify:fast": "node tooling/verification/cli.ts --profile fast",
     "verify": "node tooling/verification/cli.ts",
     "verify:full": "node tooling/verification/cli.ts --profile full",
+    "architecture:check": "node tooling/check-architecture.mjs",
     "verify:doctor": "node tooling/verification/cli.ts --doctor",
     "verify:list": "node tooling/verification/cli.ts --list",
-    "test:verification": "node --test tooling/verification/*.test.ts",
-    "typecheck": "tsc --project tsconfig.json && tsc --project tooling/verification/tsconfig.json && pnpm --recursive run typecheck",
+    "test:verification": "node --test tooling/verification/*.test.ts tooling/architecture/*.test.ts",
+    "typecheck": "tsc --project tsconfig.json && tsc --project tooling/verification/tsconfig.json && tsc --project tooling/architecture/tsconfig.json && pnpm --recursive run typecheck",
     "contracts:generate": "pnpm --filter @forge/api contracts:export && pnpm --filter @forge/client generate",
     "contracts:check": "node tooling/check-contracts.mjs"
   },

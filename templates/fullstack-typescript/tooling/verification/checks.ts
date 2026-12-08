@@ -1,3 +1,4 @@
+import { classifyArchitecture } from "./architecture-result.ts";
 import { classifyBiome } from "./biome.ts";
 import type { Check, Profile } from "./config.ts";
 import { classifyContracts } from "./contract-result.ts";
@@ -35,10 +36,15 @@ export const createChecks = (): readonly Check[] => [
     timeoutMs: 30_000,
     classify: classifyBiome,
   },
-  ...pending("fast", "V04", "architecture").map((check) => ({
-    ...check,
+  {
+    id: "architecture",
+    profile: "fast",
+    required: true,
     dependencies: workspace,
-  })),
+    command: [process.execPath, "tooling/architecture/check.ts"],
+    timeoutMs: 30_000,
+    classify: classifyArchitecture,
+  },
   ...pending("fast", "V08", "migration-metadata"),
   ...pending("fast", "V10", "typecheck", "unit").map((check) => ({
     ...check,

@@ -1,0 +1,9 @@
+{
+  "name": "@forge/architecture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "dependency-cruiser": "18.9.0",
+    "typescript": "6.0.3"
+  }
+}

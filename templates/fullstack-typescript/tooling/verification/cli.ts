@@ -50,18 +50,24 @@ function argumentsFor(args: string[]) {
   };
 }
 
-export async function main(args: string[], nativeContracts = false) {
+export async function main(
+  args: string[],
+  native?: "contracts" | "architecture" | true,
+) {
+  const nativeCheck = native === true ? "contracts" : native;
   let options: ReturnType<typeof argumentsFor>;
   let selected: ReturnType<typeof resolveChecks>;
   try {
     if (
-      nativeContracts &&
+      nativeCheck &&
       args.some((arg) => arg !== "--json" && arg !== "--verbose")
     ) {
-      throw new Error("contracts:check accepts only --json and --verbose.");
+      throw new Error(
+        `${nativeCheck}:check accepts only --json and --verbose.`,
+      );
     }
     options = argumentsFor(
-      nativeContracts ? ["--check", "contracts", ...args] : args,
+      nativeCheck ? ["--check", nativeCheck, ...args] : args,
     );
     selected = resolveChecks(
       createChecks(),
@@ -186,7 +192,7 @@ export async function main(args: string[], nativeContracts = false) {
       checks: results,
       interruption,
       json: options.json ?? false,
-      persistReport: !nativeContracts,
+      persistReport: !nativeCheck,
     });
   } finally {
     process.off("SIGINT", interrupt);

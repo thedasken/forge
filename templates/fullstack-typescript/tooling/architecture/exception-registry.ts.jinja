@@ -1,0 +1,49 @@
+import type { ArchitectureException } from "./exceptions.ts";
+
+// Centralized, reviewed architecture exceptions. Each entry suppresses exactly
+// one rule, source and target. Adding or changing an entry requires human
+// review of its justification (see ARCHITECTURE.md#architecture-exceptions).
+const reference = "ARCHITECTURE.md#architecture-exceptions";
+const client = "packages/client/test/client.test.ts";
+const fixture =
+  "The generated-client integration test boots the real Fastify app via the contract fixture.";
+
+export const exceptions: readonly ArchitectureException[] = [
+  {
+    ruleId: "ARCH-09",
+    from: client,
+    to: "apps/api/src/app.ts",
+    reason: fixture,
+    reference,
+  },
+{% if include_example %}
+  {
+    ruleId: "ARCH-09",
+    from: client,
+    to: "apps/api/src/modules/tasks/application/tasks.ts",
+    reason: fixture,
+    reference,
+  },
+  {
+    ruleId: "ARCH-09",
+    from: client,
+    to: "apps/api/src/modules/tasks/testing/fake-task-repository.ts",
+    reason: fixture,
+    reference,
+  },
+{% endif %}
+  {
+    ruleId: "ARCH-09",
+    from: client,
+    to: "apps/api/src/platform/config.ts",
+    reason: fixture,
+    reference,
+  },
+  {
+    ruleId: "ARCH-09",
+    from: client,
+    to: "apps/api/src/testing/contract-fixture.ts",
+    reason: fixture,
+    reference,
+  },
+];

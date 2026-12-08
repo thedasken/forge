@@ -9,6 +9,103 @@ Contracts package owns HTTP Zod schemas, not domain entities or DB rows. Fastify
 
 Configuration: validate env at startup; local .env ignored, example committed; frontend uses relative /api via the Vite proxy. Run migrations separately from API startup. Local Compose runs PostgreSQL. Graceful shutdown closes DB pool. Liveness independent of DB, readiness checks DB.
 
+## Architecture fitness functions
+
+`pnpm architecture:check` (also `pnpm verify --check architecture`, and every
+Fast, Standard and Full profile) enforces the boundaries below. It is
+deterministic, local, read-only and needs no Docker, PostgreSQL or network. It
+never repairs violations. Exit codes follow the verification engine: 0 complete
+and clean, 1 confirmed violation, 2 incomplete analysis, 3 invalid arguments.
+
+### Analyzer isolation and fail-closed graph
+
+dependency-cruiser extracts the dependency graph. It loads TypeScript by name at
+runtime and does not support TypeScript 7, so `tooling/architecture` is a
+dedicated workspace that pins TypeScript 6 and a `packageExtensions` entry in
+`pnpm-workspace.yaml` makes pnpm resolve dependency-cruiser's TypeScript peer
+from that workspace. The application keeps TypeScript 7. The verifier checks the
+version dependency-cruiser actually resolves, not the declared one.
+
+An exit status of 0 from the analyzer is never trusted. Before any rule runs the
+verifier requires: a compatible parser; a well-formed result; every inventoried
+file present exactly once; every import found by an independent TypeScript
+syntax scan present as a graph edge; normalized in-project paths; a summary that
+matches the modules; and no analyzer warning. Otherwise the result is
+incomplete (exit 2): `ARCH-PARSER-INCOMPATIBLE`, `ARCH-GRAPH-INCOMPLETE`,
+`ARCH-ANALYSIS-ERROR` or `ARCH-RESOLUTION-ERROR`. A confirmed invalid import
+(missing relative file, undeclared package) is a violation, not an analyzer
+failure. Exceptions never apply to analysis failures.
+
+Supported edges: relative imports, `tsconfig` aliases, workspace package
+exports and subpaths, type-only imports, re-exports, side-effect imports,
+`import("literal")` and `require("literal")`. Dynamic imports with computed
+arguments are not analysed and appear as `ARCH-DYNAMIC-UNSUPPORTED` warnings.
+
+### Source inventory and ownership
+
+The current worktree (tracked, modified and untracked) under `apps/*` and
+`packages/*` is scanned for `.ts`, `.tsx`, `.mts` and `.cts` files, skipping only
+`node_modules`, build output, coverage and reports. Generated code and tests are
+analysed. JavaScript, JSON, CSS and root tooling are outside the TypeScript
+architecture scope. Each file is classified from its path alone; unknown
+locations fail as `ARCH-LAYOUT` instead of escaping the rules.
+
+| Location | Role |
+| --- | --- |
+| `apps/api/src/modules/<m>/{domain,application,infrastructure,interface/http}/**` | Module layers (new modules are found automatically) |
+| `apps/api/src/modules/<m>/index.ts` | Public entry: business exports plus composition-only re-exports |
+| `apps/api/src/modules/<m>/testing/**`, `apps/api/src/testing/**` | Test support, importable only by tests, tooling and other test support |
+| `apps/api/src/platform/**` | Platform: config, database, HTTP errors |
+| non-test files directly in `apps/api/src` | Composition roots (`app.ts`, `server.ts`) |
+| `apps/api/integration/**`, `apps/api/tooling/**`, `*.test.ts` | Tests and tooling: may assemble layers |
+| `apps/web/src/app/**`, `src/main.tsx` | Application composition |
+| `apps/web/src/features/<f>/**` | Feature; public entry is `index.ts(x)` or `<f>-page.tsx` |
+| `apps/web/src/components/ui/**`, `src/lib/**` | Shared UI and shared helpers |
+| `packages/contracts/src`, `packages/client/{src,generated}` | Package source and generated code |
+| `*.d.ts`, package-root configuration | Declaration and configuration: package rules only |
+
+### Rules
+
+| Rule | Enforcement |
+| --- | --- |
+| ARCH-01 | No file cycles among first-party files, type-only imports included (native dependency-cruiser rule). |
+| ARCH-02 | Domain may import only domain files and pure libraries; not other layers, platform, composition, other modules, Fastify, Drizzle, pg, Zod, `@forge/contracts` or `@forge/client`. |
+| ARCH-03 | Application may import only application and domain, with the same forbidden categories as ARCH-02. Runtime and type-only imports both count. |
+| ARCH-04 | Layer matrix inside a module: infrastructure and HTTP may use application and domain; the index may expose own layers; platform may not import composition, tests or modules except `platform/database/schema.ts` aggregating `modules/*/infrastructure/schema.ts`; production code may not import test-only code. |
+| ARCH-05 | Another module is reachable only through its `index.ts`, and not through its composition-only exports (names re-exported from `infrastructure` or `interface/http`). Public indexes may not use `export *`. |
+| ARCH-06 | No cycles between modules: file edges are collapsed to module edges (production code, type-only included) and cycles are found with Tarjan's algorithm. |
+| ARCH-07 | `apps/web` and `apps/api` must not import each other. |
+| ARCH-08 | `@forge/contracts` must not import applications, the client or module code. |
+| ARCH-09 | `@forge/client` must not import application source. |
+| ARCH-10 | A feature may import another feature only through its public entry, never `app/`; `app/` imports only public entries; public `index.ts` files may not use `export *`; production code may not import test support. |
+| ARCH-11 | Shared UI and shared helpers must not import features or `app/`. |
+| ARCH-12 | Imported packages (workspace packages included) must be declared by the importing workspace; production code needs runtime dependencies unless the import is type-only; relative imports may not cross workspaces; unresolvable local imports are violations. |
+| ARCH-13 | Frontend production code must not use `fetch`, `window/globalThis/self.fetch`, `XMLHttpRequest`, destructured or aliased references to them, or HTTP client libraries (axios, ky, got, superagent, node-fetch, cross-fetch, isomorphic-fetch, ofetch, undici, wretch). Detection is syntactic (TypeScript AST) with lexical shadowing; comments, strings, members, types and tests are ignored. Indirect, computed or runtime-generated requests are not detected. |
+| ARCH-14 | Convention, not automated: business logic receives clocks, identifier generators, randomness and external I/O as explicit dependencies. Using `Date`, `Math.random` or UUID helpers on existing values is fine. It is never reported as an executed check. |
+
+Consumer-side port ownership (the consumer defines the port, an adapter calls
+the provider's public interface) is mechanically enforced only as far as
+cross-module imports being limited to public entries and infrastructure; that
+the port lives in the consumer remains a review convention.
+
+### Architecture exceptions
+
+`tooling/architecture/exception-registry.ts` is the only place to suppress a
+violation. Each entry names one rule, one exact source file, one exact target
+(file, package or finding identity), a reason and a versioned reference to an
+existing Markdown file. Wildcards, unknown rules, duplicates and extra fields
+are configuration errors (`ARCH-EXCEPTION-INVALID`, exit 2). Applied exceptions
+are reported as `ARCH-EXCEPTION-APPLIED`. An exception that no longer matches
+anything is blocking (`ARCH-EXCEPTION-STALE`, exit 1): a stale suppression would
+silently permit the same violation to return. Exceptions cannot hide parser,
+graph, resolution or analyzer failures. Weakening a rule or adding an exception
+requires human review; the verifier cannot enforce that against someone who can
+edit it.
+
+The generated-client integration test (`packages/client/test/client.test.ts`)
+boots the real API through the contract fixture, so it has one exception per
+imported API file. No other client test or file has access to application code.
+
 {% if include_example %}
 ## Tasks
 
