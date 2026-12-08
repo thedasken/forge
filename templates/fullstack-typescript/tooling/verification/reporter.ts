@@ -15,6 +15,7 @@ export function reportRun({
   checks,
   interruption,
   json,
+  persistReport = true,
 }: {
   runId: string;
   selection: Selection;
@@ -24,6 +25,7 @@ export function reportRun({
   checks: CheckResult[];
   interruption: NodeJS.Signals | undefined;
   json: boolean;
+  persistReport?: boolean;
 }) {
   const report = {
     schemaVersion: 1,
@@ -39,8 +41,12 @@ export function reportRun({
   const path = join(".forge", "verification", "runs", runId);
   let serialized = JSON.stringify(report, null, 2);
   try {
-    mkdirSync(path, { recursive: true });
-    writeFileSync(join(path, "report.json"), `${serialized}\n`, { flag: "wx" });
+    if (persistReport) {
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "report.json"), `${serialized}\n`, {
+        flag: "wx",
+      });
+    }
   } catch {
     const reason = `Could not write ${join(path, "report.json")}`;
     console.error(reason);

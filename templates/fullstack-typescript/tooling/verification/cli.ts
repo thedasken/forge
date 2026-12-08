@@ -50,7 +50,7 @@ function argumentsFor(args: string[]) {
   };
 }
 
-async function main(args: string[]) {
+export async function main(args: string[], persistReport = true) {
   let options: ReturnType<typeof argumentsFor>;
   let selected: ReturnType<typeof resolveChecks>;
   try {
@@ -178,6 +178,7 @@ async function main(args: string[]) {
       checks: results,
       interruption,
       json: options.json ?? false,
+      persistReport,
     });
   } finally {
     process.off("SIGINT", interrupt);
@@ -185,4 +186,4 @@ async function main(args: string[]) {
   }
 }
 
-process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Output, Verdict } from "./config.ts";
 import type { Execute } from "./scheduler.ts";
 
@@ -35,7 +38,7 @@ function defaultVerdict({ exitCode }: Output): Verdict {
   };
 }
 
-export const execute: Execute = (check, signal) =>
+const run: Execute = (check, signal) =>
   new Promise((resolve) => {
     const started = performance.now();
     const [file, ...args] = check.command;
@@ -97,7 +100,7 @@ export const execute: Execute = (check, signal) =>
         durationMs: Math.round(performance.now() - started),
         ...(exitCode !== null && { exitCode }),
         ...(reason !== undefined && { reason }),
-        ...(!check.environment && { output }),
+        ...(!check.environment && !check.privateScratch && { output }),
       });
     }
 
@@ -193,3 +196,35 @@ export const execute: Execute = (check, signal) =>
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
   });
+
+export const execute: Execute = async (check, signal) => {
+  if (!check.privateScratch) return run(check, signal);
+  const started = performance.now();
+  const scratchError = () => ({
+    status: "error" as const,
+    durationMs: Math.round(performance.now() - started),
+    diagnostics: [
+      {
+        severity: "error" as const,
+        ruleId: "CONTRACT-SNAPSHOT-ERROR",
+        message:
+          "Could not prepare or clean up temporary contract verification files.",
+        remediation:
+          "Check temporary directory permissions and available space.",
+      },
+    ],
+  });
+  try {
+    const scratch = await mkdtemp(join(tmpdir(), "forge-contracts-"));
+    try {
+      return await run(
+        { ...check, command: [...check.command, scratch] },
+        signal,
+      );
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  } catch {
+    return scratchError();
+  }
+};
