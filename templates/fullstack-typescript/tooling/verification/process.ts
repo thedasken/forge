@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { Output, Verdict } from "./config.ts";
 import type { Execute } from "./scheduler.ts";
 
@@ -215,7 +215,16 @@ export const execute: Execute = async (check, signal) => {
     ],
   });
   try {
-    const scratch = await mkdtemp(join(tmpdir(), "forge-contracts-"));
+    const parent = await realpath(tmpdir());
+    const fromProject = relative(await realpath(process.cwd()), parent);
+    if (
+      !isAbsolute(fromProject) &&
+      fromProject !== ".." &&
+      !fromProject.startsWith(`..${sep}`)
+    ) {
+      return scratchError();
+    }
+    const scratch = await mkdtemp(join(parent, "forge-contracts-"));
     try {
       return await run(
         { ...check, command: [...check.command, scratch] },
