@@ -1,0 +1,12 @@
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+const child = spawn('pnpm',['exec','node','-e',`process.on('SIGTERM',()=>{}); console.log('ready');setInterval(()=>{},1000)`],{detached:true,stdio:['ignore','pipe','inherit']});
+const closed=once(child,'close');
+await once(child.stdout,'data');
+process.kill(-child.pid,'SIGTERM');
+const early = await Promise.race([closed.then(()=>true),new Promise(r=>setTimeout(()=>r(false),300))]);
+assert.equal(early,false,'descendant retains stdout after group TERM');
+process.kill(-child.pid,'SIGKILL');
+await closed;
+console.log('PASS group TERM requires escalation; group KILL closed inherited pipes');

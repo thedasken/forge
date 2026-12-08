@@ -58,6 +58,57 @@ Open **Tasks** to create, edit, complete and delete records in PostgreSQL.
 The example has no authentication and is intended for local use.
 
 {% endif %}
+## Verification
+
+Run the CLI from the generated project root.
+
+```sh
+pnpm verify --check lint
+pnpm verify --check lint --json
+pnpm verify --check lint --verbose
+pnpm verify:list
+pnpm verify:fast
+pnpm verify
+pnpm verify:full
+pnpm test:verification
+```
+
+Fast, Standard and Full are cumulative. V01 executes the existing lint
+script. Other required checks appear as skipped with the ticket that supplies
+them, so all three profiles are incomplete. A targeted run covers the
+requested checks and their prerequisites. Repeat `--check` to select
+multiple IDs. `--concurrency N` defaults to 2. Exclusive resources are
+held within a single run.
+
+Each run writes `.forge/verification/runs/<runId>/report.json`. With
+`--json`, stdout contains one document and verbose tool output goes to
+stderr. `verify:list --json` returns the check catalog and invalid requests
+return a JSON error object. The Biome adapter recognizes source errors from
+the pinned tool's JSON reporter. For original source locations and messages,
+run `pnpm lint`. Verbose output can include raw source diagnostics and is
+captured up to 1 MiB per stream.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All selected required checks produced passing verdicts and the run found no violations or execution errors |
+| 1 | Complete run with at least one known violation |
+| 2 | Incomplete run, execution or report error, or SIGTERM |
+| 3 | Invalid arguments or configuration |
+| 130 | SIGINT received by the CLI |
+
+`complete` describes whether all required checks produced a pass/fail
+verdict. A required skip, block, cancellation or error makes it false.
+Execution errors take precedence over violations, and SIGINT takes precedence
+over a started run's outcomes.
+
+The runner uses POSIX process groups and was tested on Linux. It signals the
+whole check group with TERM, escalates to KILL after 500 ms when needed, and
+bounds pipe draining to another 500 ms. A controlled interruption can produce
+a partial report once the CLI handles the signal. Send programmatic signals
+to the CLI itself (or the foreground process group for Ctrl-C). Windows is
+unsupported. SIGKILL of the CLI and descendants that leave the check's
+process group are outside managed teardown.
+
 ## Checks and dependency updates
 
 ```sh
