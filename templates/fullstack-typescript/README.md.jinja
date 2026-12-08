@@ -230,7 +230,9 @@ The check requires the pinned local toolchain and a frozen-installed pnpm
 workspace with project-relative links. It makes private dependency copies,
 preserves valid relative workspace and store links, and rejects links that
 resolve outside the copy. Generation receives a small environment with
-private home and cache directories and offline pnpm settings. Set `TMPDIR`
+private home and cache directories and offline pnpm settings. The Node
+permission model denies network access to the OpenAPI and Orval processes.
+Set `TMPDIR`
 to a writable location outside the project with space for an installed
 workspace copy if the default temporary filesystem has a small quota.
 No registry, Docker, Compose or PostgreSQL installation is needed for the

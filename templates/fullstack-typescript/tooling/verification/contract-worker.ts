@@ -220,6 +220,10 @@ async function generate(project: string, source: string) {
     XDG_CACHE_HOME: local,
     XDG_CONFIG_HOME: local,
     XDG_DATA_HOME: local,
+    // Keep HTTP clients in the Node-based generators offline. Native tools
+    // such as esbuild and the installed Orval parser still run normally.
+    NODE_OPTIONS:
+      "--permission --allow-fs-read=* --allow-fs-write=* --allow-child-process --allow-worker --allow-addons",
     CI: "true",
     TZ: "UTC",
     LANG: "C",

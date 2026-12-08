@@ -48,6 +48,13 @@ async function project(t: TestContext) {
       import { basename, dirname } from "node:path";
       if (process.env.DATABASE_URL || existsSync(".env.local")) throw new Error("Ambient configuration");
       const mode = await import("./mode.mjs").then(({ default: value }) => value);
+      if (mode === "remote") {
+        try {
+          await fetch("http://127.0.0.1:65534/spec.json");
+        } catch (error) {
+          if (error.cause?.code === "ERR_ACCESS_DENIED") throw error;
+        }
+      }
       if (mode === "fail") {
         console.error("GENERATED_SECRET_SENTINEL");
         process.exit(1);
@@ -159,6 +166,7 @@ test("non-determinism, missing generation, symlinks and private process failures
     ["missing", "error", "CONTRACT-GENERATION-ERROR"],
     ["escape", "error", "CONTRACT-GENERATION-ERROR"],
     ["fail", "error", "CONTRACT-GENERATION-ERROR"],
+    ["remote", "error", "CONTRACT-GENERATION-ERROR"],
   ] as const) {
     await p.mode(mode);
     const result = await p.run();
