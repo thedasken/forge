@@ -1,6 +1,6 @@
 # Forge v0.2.0 — Backlog d'implémentation
 
-Statut : proposé après cadrage validé. IDs V01–V12 conservent les thèmes du backlog empirique lorsque possible ; V11 (fixtures) est remonté de P2 à P1 car explicitement validé. P0/P1 sont tous requis pour la release ; priorité indique l'ordre de valeur, pas une permission de supprimer P1. V00 est le premier ticket à exécuter. Chaque ticket doit être livré avec tests, preuve reproductible et revue ; ne pas corriger les défauts hors périmètre silencieusement.
+Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes du backlog empirique lorsque possible ; V11 (fixtures) est remonté de P2 à P1 car explicitement validé. P0/P1 sont tous requis pour la release ; priorité indique l'ordre de valeur, pas une permission de supprimer P1. V00 fournit la baseline approuvée. Chaque ticket doit être livré avec tests, preuve reproductible et revue ; ne pas corriger les défauts hors périmètre silencieusement.
 
 | Ticket | Priorité | Dépendances | Exigences |
 |---|---|---|---|
@@ -26,6 +26,13 @@ Statut : proposé après cadrage validé. IDs V01–V12 conservent les thèmes d
 - Prototyper les points risqués : DB par worker, arrêt processus, sortie JSON via pnpm, drift Drizzle et référence historique, service frontend compilé/proxy, résolution alias et frontières intermodules.
 - Acceptation : rapport factuel, commandes et résultats, matrice de compatibilité, décisions conditionnelles et plan ajusté. Si blocage ou changement de périmètre, demander validation avant implémentation.
 
+### Décisions post-audit approuvées
+
+- TypeScript 7 pour l’application. Parseur TypeScript 6 isolé pour dependency-cruiser, sous réserve d’une installation pnpm normale et d’une validation V04 qui rejette un graphe incomplet.
+- Budgets provisoires à chaud : Fast 20–30 s, Standard 60–90 s, Full 3–6 min. Les [mesures V00](docs/audits/v0.2-baseline.md) concernent des commandes v0.1 et des prototypes.
+- Seuils de couverture différenciés conservés. Isolation PostgreSQL renforcée contre les variables ambiantes, avec une sentinelle externe pour l’acceptation.
+- V08 vérifie séparément le modèle, l’historique et la base. Les scripts critiques de reproduction V00 disponibles sont conservés dans le dépôt.
+
 ## V01 — Moteur CLI et scheduler
 - Types/config validés, profils cumulatifs, sélection ciblée avec prérequis, graphe acyclique, runner argv, parallélisme borné, ressources exclusives, statuts et codes, timeout et interruption.
 - Tests avec commandes factices : succès, échec, dépendant bloqué, indépendant exécuté, config invalide, limite de parallélisme, timeout, SIGINT, aucun doublon. Rapport minimal dès ce ticket.
@@ -40,7 +47,7 @@ Statut : proposé après cadrage validé. IDs V01–V12 conservent les thèmes d
 - Acceptation : deux générations identiques, drift volontaire rejeté, modifications locales préservées, deux variantes. Documenter usage avant commit ; enforcement CI mutualisé hors périmètre.
 
 ## V04 — Fitness functions
-- Implémenter ARCH-01–14 selon spec ; analyser alias et cycles intermodules ; conventions non automatisables clairement identifiées ; exceptions ciblées.
+- Valider l’installation pnpm du parseur isolé et refuser un graphe TypeScript incomplet ou non résolu. Implémenter ARCH-01–14 selon spec ; analyser alias et cycles intermodules ; conventions non automatisables clairement identifiées ; exceptions ciblées.
 - Acceptation : fixtures positives/négatives pour chaque règle automatisée, nouveau module inconnu détecté, minimal valide, exception visible, aucune exclusion silencieuse.
 
 ## V05 — Isolation PostgreSQL
@@ -56,7 +63,7 @@ Statut : proposé après cadrage validé. IDs V01–V12 conservent les thèmes d
 - Acceptation : smoke générique minimal et parcours CRUD Tasks, persistance après reload, erreur JS/5xx et violation axe couvertes rejetées, traces/screenshots sur échec, ressources supprimées. Pas de dépendance à des scripts /tmp non versionnés.
 
 ## V08 — Migrations et drift
-- Fresh, upgrade avec données, replay, échec ; drift modèle/migrations/schéma, historique contre référence, analyse SQL conservatrice et justification.
+- Fresh, upgrade avec données, replay, échec ; trois vérifications distinctes du modèle, de l’historique contre référence et du schéma de base. Analyse SQL conservatrice et justification.
 - Acceptation : migration manquante, historique altéré, SQL invalide, suppression injustifiée, ajout NOT NULL incompatible rejetés ; migration valide préserve données ; référence manquante signalée. Minimal testé avec fixtures synthétiques.
 
 ## V09 — Reporting et preuves
