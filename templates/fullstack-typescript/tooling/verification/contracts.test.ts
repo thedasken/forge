@@ -43,12 +43,15 @@ async function project(t: TestContext) {
     "packages/schemas/index.mjs":
       'export { route } from "../../modules/new-feature.mjs";\n',
     "generate.mjs": `
-      import { route } from "schemas/index.mjs";
       import { mkdirSync, writeFileSync, existsSync } from "node:fs";
       import { basename, dirname } from "node:path";
       if (process.env.DATABASE_URL || existsSync(".env.local")) throw new Error("Ambient configuration");
       if (!existsSync("modules/empty")) throw new Error("Missing empty input directory");
       const mode = await import("./mode.mjs").then(({ default: value }) => value);
+      if (mode === "snapshot-only") {
+        writeFileSync("modules/new-feature.mjs", 'export const route = "/snapshot-only";');
+      }
+      const { route } = await import("schemas/index.mjs");
       if (mode === "remote") {
         try {
           await fetch("http://127.0.0.1:65534/spec.json");
@@ -118,6 +121,21 @@ async function project(t: TestContext) {
 test("complete artifact inventory and snapshot workspace imports determine drift", async (t) => {
   const p = await project(t);
   assert.equal((await p.run()).status, "passed");
+  // Only the private copy changes before the workspace import is resolved.
+  // An import through an original checkout link would still return /new-feature.
+  await p.mode("snapshot-only");
+  const isolated = await p.run();
+  assert.equal(isolated.status, "failed");
+  assert.equal(isolated.diagnostics.length, 4);
+  assert(
+    isolated.diagnostics.every(({ ruleId }) => ruleId === "CONTRACT-DRIFT"),
+  );
+  assert.equal(
+    await readFile(join(p.root, "modules/new-feature.mjs"), "utf8"),
+    'export const route = "/new-feature";\n',
+  );
+  await p.mode("normal");
+
   // Move the untracked module and change the import and HTTP contract together.
   await rename(
     join(p.root, "modules/new-feature.mjs"),
