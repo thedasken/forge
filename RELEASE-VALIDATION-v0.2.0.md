@@ -2,7 +2,7 @@
 
 Statut : protocole de release à exécuter en V13. La [baseline V00](docs/audits/v0.2-baseline.md) fournit les mesures v0.1 et des prototypes. Renseigner commit candidat, OS, versions, commandes, durées, preuves, résultat et limites. Utiliser uniquement des copies et ressources jetables.
 
-La [preuve V01](docs/audits/v0.2-v01-validation.md) couvre la tranche CLI et lint sur les deux variantes. Elle ne clôt pas la matrice de release.
+La [preuve V01](docs/audits/v0.2-v01-validation.md) couvre la tranche CLI et lint sur les deux variantes. Elle ne clôt pas la matrice de release. La [preuve V02](docs/audits/v0.2-v02-validation.md) couvre les prérequis locaux et Doctor, y compris les scénarios hors ligne et les blocages simulés.
 
 ## Matrice de validation
 
