@@ -129,10 +129,14 @@ SH
   reset_project() {
     git checkout -q -- .
     git clean -fdq
+    # Only this cleanup refreshes the index stat cache; restore the clean copy.
+    cp "$scratch/$variant-clean-index" .git/index
   }
   arch_case() {
     local name=$1 rule=$2
+    cp .git/index "$scratch/$variant-arch-index"
     expect_run 1 "arch-$name" verify --check architecture
+    cmp .git/index "$scratch/$variant-arch-index"
     node --input-type=module - "$scratch/$variant-arch-$name.json" "$rule" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -174,7 +178,9 @@ JS
   mkdir -p apps/api/src/modules/probe/domain apps/web/src/features/probe
   printf 'export const probe = 1;\n' >apps/api/src/modules/probe/domain/probe.ts
   printf 'export const probe = 1;\n' >apps/web/src/features/probe/index.ts
+  cp .git/index "$scratch/$variant-arch-index"
   expect_run 0 arch-new-valid verify --check architecture
+  cmp .git/index "$scratch/$variant-arch-index"
   reset_project
   fingerprint >"$scratch/$variant-arch-after"
   cmp "$scratch/$variant-arch-before" "$scratch/$variant-arch-after"

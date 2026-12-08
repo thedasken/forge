@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { classifyArchitecture } from "./architecture-result.ts";
 import { createChecks } from "./checks.ts";
 import { type Output, resolveChecks } from "./config.ts";
+import { execute } from "./process.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -295,4 +296,17 @@ test("native and engine architecture verification agree without Docker or Postgr
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test("the architecture worker keeps the engine's timeout and interruption semantics", { timeout: 20_000 }, async () => {
+  const check = createChecks().find((entry) => entry.id === "architecture");
+  assert.ok(check && check.unavailable === undefined);
+  const timedOut = await execute({ ...check, timeoutMs: 20 }, new AbortController().signal);
+  assert.equal(timedOut.status, "timeout");
+  const controller = new AbortController();
+  const pending = execute(check, controller.signal);
+  controller.abort();
+  const interrupted = await pending;
+  assert.ok(["cancelled", "error"].includes(interrupted.status), interrupted.status);
+  assert.notEqual(interrupted.status, "passed");
 });

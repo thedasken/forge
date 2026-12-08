@@ -66,6 +66,8 @@ Run the CLI from the generated project root.
 pnpm verify --check lint
 pnpm verify --check lint --json
 pnpm verify --check lint --verbose
+pnpm verify --check architecture
+pnpm verify --check architecture --json
 pnpm verify:list
 pnpm verify:fast
 pnpm verify
@@ -194,6 +196,7 @@ pnpm test
 pnpm --filter @forge/api test:integration
 pnpm build
 pnpm contracts:check
+pnpm architecture:check
 ```
 
 The integration suite uses an isolated PostgreSQL Compose project, random
@@ -214,6 +217,16 @@ pass. After drift, run `pnpm contracts:generate`, review the diff, and remove
 any obsolete files the check lists. Verification leaves the original
 artifacts intact. The engine saves its usual report. The native command
 writes its result only to the terminal and also accepts `--json`.
+
+`pnpm architecture:check` and `pnpm verify --check architecture` run the same
+read-only check, which Fast, Standard and Full require. It needs no Docker,
+PostgreSQL or network. It analyses the current worktree, including uncommitted
+files, with dependency-cruiser on an isolated TypeScript 6 parser
+(`tooling/architecture`; the application keeps TypeScript 7), and rejects an
+incomplete dependency graph instead of passing. See
+[ARCHITECTURE.md](ARCHITECTURE.md#architecture-fitness-functions) for the
+rules, source layout, supported syntax and the exception registry. Run
+`pnpm install --frozen-lockfile` first; the check never installs dependencies.
 
 The snapshot policy includes ordinary files throughout the project, even in
 ignored directories, with these reserved exclusions at any depth: `.git`,

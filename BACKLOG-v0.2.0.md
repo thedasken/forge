@@ -51,6 +51,7 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 ## V04 — Fitness functions
 - Valider l’installation pnpm du parseur isolé et refuser un graphe TypeScript incomplet ou non résolu. Implémenter ARCH-01–14 selon spec ; analyser alias et cycles intermodules ; conventions non automatisables clairement identifiées ; exceptions ciblées.
 - Acceptation : fixtures positives/négatives pour chaque règle automatisée, nouveau module inconnu détecté, minimal valide, exception visible, aucune exclusion silencieuse.
+- Décisions approuvées : dependency-cruiser avec TypeScript 6 isolé dans `tooling/architecture` (extension de paquet pnpm déclarative, vérifiée à l'exécution) ; imports de types inclus ; validation indépendante du graphe ; cycles de fichiers et de modules ; ARCH-13 bloquante par analyse syntaxique (sous-ensemble documenté) ; ARCH-14 documentaire ; registre d'exceptions exact dont les entrées inutilisées bloquent ; vérification obligatoire dans Fast, Standard et Full sans Docker, PostgreSQL ni Internet. Preuves : [rapport V04](docs/audits/v0.2-v04-validation.md).
 
 ## V05 — Isolation PostgreSQL
 - Testcontainers validé sur le prototype V00 ; confirmer le choix face à Compose en V05 ; conteneur par suite, DB par worker, migrations, reset, credentials/ports uniques, nettoyage ciblé.

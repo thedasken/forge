@@ -15,6 +15,18 @@ const issueRules = new Set([
   "ARCH-EXCEPTION-INVALID",
 ]);
 const maxItems = 1000;
+const issueRemediation: Record<string, string> = {
+  "ARCH-EXCEPTION-INVALID":
+    "Fix tooling/architecture/exception-registry.ts; exceptions must be exact, justified and unique.",
+  "ARCH-PARSER-INCOMPATIBLE":
+    "Keep TypeScript 6 in tooling/architecture and the dependency-cruiser packageExtensions entry in pnpm-workspace.yaml, then reinstall with the frozen lockfile.",
+  "ARCH-GRAPH-INCOMPLETE":
+    "Fix the analyzer or installation problem; a partial dependency graph is never accepted.",
+  "ARCH-RESOLUTION-ERROR":
+    "Check the frozen installation and tsconfig paths so every valid import resolves.",
+  "ARCH-ANALYSIS-ERROR":
+    "Check the architecture tooling installation and rerun verification.",
+};
 
 const text = (value: unknown, max = 600): value is string =>
   typeof value === "string" &&
@@ -100,10 +112,7 @@ export function classifyArchitecture(output: Output): Verdict {
         ruleId: issue.ruleId as string,
         message: issue.message,
         ...(projectPath(issue.file) && { file: issue.file }),
-        remediation:
-          issue.ruleId === "ARCH-EXCEPTION-INVALID"
-            ? "Fix tooling/architecture/exception-registry.ts; exceptions must be exact, justified and unique."
-            : "Check the frozen installation of the architecture tooling workspace; verification is incomplete.",
+        remediation: issueRemediation[issue.ruleId as string] as string,
       });
     }
     for (const violation of result.violations) {
