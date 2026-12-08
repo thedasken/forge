@@ -96,22 +96,41 @@ to a later ticket is skipped, with its ticket in the reason.
 | Full | Pinned Dockerfile base images and the browser prerequisite assigned to V07 |
 
 Environment probes are read-only and use local resources. Provision missing
-packages, images or daemon access manually. The lockfile check uses pnpm's
-recursive lockfile-only listing and compares direct resolved versions and
-workspace links against the manifests. The installation check separately
-reads direct required dependency manifests and checks local workspace symlink
-targets. It also checks the executable links for the existing native verification tools. It checks the generated project's exact pins and `workspace:*` links.
-The native listing does not expose every specifier and lockfile setting.
-The Biome version probe also runs the project-local executable to confirm it starts. A clean
-frozen install is needed to validate the full resolution and installation.
+packages, images or daemon access manually. Fast discovers the project root and
+workspace projects using pnpm's recursive execution with the configured workspace
+patterns. Both the project listing and lockfile-only listing must contain exactly
+one entry per discovered project and agree with its manifest name. An ambiguous
+or incomplete inventory fails verification. The lockfile check compares direct
+resolved versions and `workspace:*` links. The installation check reads direct
+required dependency manifests and checks workspace symlink targets and native
+tool executable links. The listing lacks some original specifiers and lockfile
+settings and does not prove that an empty project has a raw lockfile importer.
+Use a clean frozen install to validate the full resolution and installation.
+
+Image checks support the template's literal declarations. Use one unquoted,
+digest-pinned `image:` under the `postgres` service in `compose.yaml`. The
+Dockerfile uses single-line `FROM <digest-pinned-image-or-earlier-stage> AS
+<stage>` instructions with unique stage names. These probes inspect the
+declared image digests on the selected daemon. Image interpolation, Compose
+overrides and dynamic Dockerfile bases are outside this check's scope.
 
 The authoritative pins are `engines.node` and `packageManager` in
 `package.json`. Doctor compares them with the current runtime and local pnpm
 and checks the corresponding `.nvmrc` and Dockerfile declarations.
-The workspace disables pnpm version provisioning and install-on-run. Install
-dependencies explicitly with the pinned tools. If the
-pnpm launcher fails before Doctor starts, invoke the CLI from the project root
-with a locally available Node.js that can execute its TypeScript entry point.
+
+The generated workspace sets `pmOnFail: ignore` and
+`verifyDepsBeforeRun: false` for pnpm. The first disables pnpm's own project
+version check and bootstrap lockfile writes. The second disables the dependency
+check and automatic reconciliation that normally precede `pnpm run` and
+`pnpm exec`. These settings also apply to ordinary development commands. Select
+the exact pinned Node.js and pnpm before development or installation. Forge
+enforces the pins during verification. Install dependencies explicitly with
+`pnpm install --frozen-lockfile`. Frozen installation still rejects manifest
+and lockfile mismatches.
+
+If the pnpm launcher fails before Doctor starts, invoke the CLI from the
+project root with a locally available Node.js that can execute its TypeScript
+entry point.
 
 ```sh
 node tooling/verification/cli.ts --doctor --profile fast --json

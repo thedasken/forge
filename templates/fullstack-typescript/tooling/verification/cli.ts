@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
-import { checks } from "./checks.ts";
+import { createChecks } from "./checks.ts";
 import { type Profile, profiles, resolveChecks } from "./config.ts";
 import { execute } from "./process.ts";
 import { reportRun } from "./reporter.ts";
@@ -56,7 +56,7 @@ async function main(args: string[]) {
   try {
     options = argumentsFor(args);
     selected = resolveChecks(
-      checks,
+      createChecks(),
       options.list ? "full" : options.profile,
       options.targets,
       options.concurrency,

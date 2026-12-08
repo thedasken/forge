@@ -1,6 +1,6 @@
 import { classifyBiome } from "./biome.ts";
 import type { Check, Profile } from "./config.ts";
-import { environmentChecks } from "./environment.ts";
+import { createEnvironmentChecks } from "./environment.ts";
 
 function pending(profile: Profile, ticket: string, ...ids: string[]): Check[] {
   return ids.map((id) => ({
@@ -15,8 +15,8 @@ const toolchain = ["env-node", "env-pnpm"];
 const workspace = [...toolchain, "env-lockfile", "env-dependencies"];
 const postgres = [...workspace, "env-postgres-image"];
 
-export const checks: readonly Check[] = [
-  ...environmentChecks,
+export const createChecks = (): readonly Check[] => [
+  ...createEnvironmentChecks(),
   {
     id: "env-browser",
     profile: "full",

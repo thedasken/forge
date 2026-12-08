@@ -46,7 +46,12 @@ function project(t: TestContext) {
       `FROM node:${node}-bookworm-slim@sha256:${"b".repeat(64)} AS node-runtime\nRUN npm install --global --ignore-scripts pnpm@${pnpmVersion}\n`,
     );
   }
-  const projects = [
+  const projects: {
+    path: string;
+    name?: string;
+    dependencies?: Record<string, { version: string }>;
+    devDependencies?: Record<string, { version: string }>;
+  }[] = [
     { path: cwd, devDependencies: { "@biomejs/biome": { version: "2.0.0" } } },
     { name: "@forge/example", path: join(cwd, "packages/example") },
     {
@@ -57,7 +62,12 @@ function project(t: TestContext) {
       },
     },
   ];
-  function pnpm(observed = pnpmVersion, lock = JSON.stringify(projects)) {
+  function pnpm(
+    observed = pnpmVersion,
+    lock = JSON.stringify(projects),
+    installed = JSON.stringify(projects),
+    expected = projects.map(({ path }) => JSON.stringify({ path })).join("\n"),
+  ) {
     program(
       "bin/pnpm",
       `
@@ -68,7 +78,8 @@ case "$*" in
   lint*) exec ./node_modules/.bin/biome check . ;;
   --version) echo '${observed}' ;;
   *--lockfile-only*) printf '%s\\n' '${lock}' ;;
-  'list --recursive --depth -1 --json') printf '%s\\n' '${JSON.stringify(projects)}' ;;
+  'list --recursive --depth -1 --json') printf '%s\\n' '${installed}' ;;
+  *--include-workspace-root*exec*) printf '%s\\n' '${expected}' ;;
   *) exit 99 ;;
 esac`,
     );
@@ -96,10 +107,10 @@ esac`,
   );
   write("compose.yaml", `services:\n  postgres:\n    image: ${image}\n`);
   write("node_modules/@biomejs/biome/package.json", '{"version":"2.0.0"}');
-  write("packages/example/package.json", "{}");
+  write("packages/example/package.json", '{"name":"@forge/example"}');
   write(
     "apps/api/package.json",
-    '{"dependencies":{"@forge/example":"workspace:*"}}',
+    '{"name":"@forge/api","dependencies":{"@forge/example":"workspace:*"}}',
   );
   mkdirSync(join(cwd, "apps/api/node_modules/@forge"), { recursive: true });
   symlinkSync(
@@ -259,7 +270,10 @@ test("missing required packages and executables have separate diagnostics from l
     "ENV-LOCKFILE-MISMATCH",
   );
   write("pnpm-lock.yaml", "fixture\n");
-  write("apps/api/package.json", '{"dependencies":{"@forge/example":"1.0.0"}}');
+  write(
+    "apps/api/package.json",
+    '{"name":"@forge/api","dependencies":{"@forge/example":"1.0.0"}}',
+  );
   result = run("--doctor", "--profile", "fast");
   assert(
     result
@@ -333,8 +347,110 @@ test("Doctor reaches independent checks when pnpm cannot launch", (t) => {
     result.check("env-pnpm").diagnostics[0]?.ruleId,
     "ENV-PNPM-VERSION",
   );
+  assert.equal(result.check("env-workspaces").status, "blocked");
   assert.equal(result.check("env-lockfile").status, "blocked");
   assert.equal(result.check("env-node").status, "passed");
   assert.equal(result.check("env-biome").status, "passed");
   assert.equal(result.check("env-compose").status, "passed");
+});
+
+test("workspace listings cover discovery, including newly added projects outside the default locations", (t) => {
+  const { cwd, run, write, pnpm, projects } = project(t);
+  const doctor = () => run("--doctor", "--profile", "fast");
+  const baseline = doctor();
+  assert.equal(baseline.check("env-workspaces").status, "passed");
+  assert.equal(baseline.check("env-lockfile").status, "passed");
+  assert.equal(baseline.check("env-dependencies").status, "passed");
+
+  const previous = JSON.stringify(projects);
+  const added = {
+    name: "@forge/extension",
+    path: join(cwd, "extensions/nested/tool"),
+    devDependencies: { "@biomejs/biome": { version: "2.0.0" } },
+  };
+  write(
+    "extensions/nested/tool/package.json",
+    JSON.stringify({
+      name: added.name,
+      devDependencies: { "@biomejs/biome": "2.0.0" },
+    }),
+  );
+  write(
+    "extensions/nested/tool/node_modules/@biomejs/biome/package.json",
+    '{"version":"2.0.0"}',
+  );
+  projects.push(added);
+  pnpm(pnpmVersion, previous, previous);
+  const omitted = doctor();
+  assert.equal(omitted.report.exitCode, 2);
+  assert.equal(omitted.check("env-workspaces").status, "passed");
+  for (const id of ["env-lockfile", "env-dependencies"]) {
+    assert.equal(
+      omitted.check(id).diagnostics[0]?.ruleId,
+      "ENV-WORKSPACE-ENUMERATION",
+    );
+  }
+
+  pnpm();
+  const complete = doctor();
+  assert.equal(complete.report.exitCode, 0);
+  assert.equal(complete.check("env-lockfile").status, "passed");
+  assert.equal(complete.check("env-dependencies").status, "passed");
+});
+
+test("workspace checks fail closed on duplicate or inconsistent entries", (t) => {
+  const { run, pnpm, projects } = project(t);
+  const doctor = () => run("--doctor", "--profile", "fast");
+  const [root, ...workspaces] = projects;
+  assert(root);
+  pnpm(
+    pnpmVersion,
+    JSON.stringify([...projects, root]),
+    JSON.stringify([
+      root,
+      ...workspaces.map((entry) => ({ ...entry, name: "wrong-name" })),
+    ]),
+  );
+  const result = doctor();
+  assert.equal(result.report.exitCode, 2);
+  for (const id of ["env-lockfile", "env-dependencies"]) {
+    assert.equal(result.check(id).status, "error");
+    assert.equal(
+      result.check(id).diagnostics[0]?.ruleId,
+      "ENV-WORKSPACE-ENUMERATION",
+    );
+  }
+
+  pnpm(
+    pnpmVersion,
+    undefined,
+    undefined,
+    [...projects, root].map(({ path }) => JSON.stringify({ path })).join("\n"),
+  );
+  const duplicateDiscovery = doctor();
+  assert.equal(duplicateDiscovery.report.exitCode, 2);
+  assert.equal(duplicateDiscovery.check("env-workspaces").status, "error");
+  assert.equal(duplicateDiscovery.check("env-lockfile").status, "blocked");
+  assert.equal(duplicateDiscovery.check("env-dependencies").status, "blocked");
+});
+
+test("image probes reject ambiguous Compose images and unpinned Dockerfile stages", (t) => {
+  const { write, run } = project(t);
+  write(
+    "compose.yaml",
+    `services:\n  postgres:\n    image: ${image}\n    image: postgres:latest\n`,
+  );
+  write(
+    "Dockerfile",
+    `FROM node:${process.versions.node}-bookworm-slim@sha256:${"b".repeat(64)} AS node-runtime\nRUN npm install --global --ignore-scripts pnpm@${pnpmVersion}\nFROM nginx:latest AS frontend\n`,
+  );
+  const result = run("--doctor", "--profile", "full");
+  assert.equal(
+    result.check("env-postgres-image").diagnostics[0]?.ruleId,
+    "ENV-IMAGE-UNVERIFIED",
+  );
+  assert.equal(
+    result.check("env-production-images").diagnostics[0]?.ruleId,
+    "ENV-IMAGE-UNVERIFIED",
+  );
 });

@@ -176,7 +176,62 @@ const verificationTools: Readonly<Record<string, string>> = {
   vitest: "vitest",
 };
 
-function checkWorkspace(output: Output, installed: boolean): Verdict {
+interface WorkspaceProject {
+  directory: string;
+  pkg: Record<string, unknown>;
+  entry: Record<string, unknown>;
+}
+
+function workspaceProjects(
+  rows: unknown[],
+  discovered?: Map<string, WorkspaceProject>,
+) {
+  const entries = new Map<string, WorkspaceProject>();
+  const names = new Set<string>();
+  const root = resolve(".");
+  for (const row of rows) {
+    const entry = object(row);
+    const { path, name } = entry;
+    if (typeof path !== "string") throw new Error("Missing workspace path");
+    const directory = relative(root, path) || ".";
+    // Only canonical paths inside the project can contribute to the inventory.
+    if (
+      !/^(?:\.|[\w.-]+(?:\/[\w.-]+)*)$/.test(directory) ||
+      directory.split("/").includes("..") ||
+      path !== resolve(directory) ||
+      realpathSync(path) !== path ||
+      entries.has(path)
+    ) {
+      throw new Error("Invalid or duplicate workspace path");
+    }
+    const pkg = manifest(directory);
+    if (pkg.name !== undefined) {
+      if (typeof pkg.name !== "string" || !pkg.name || names.has(pkg.name)) {
+        throw new Error("Invalid or duplicate workspace name");
+      }
+      names.add(pkg.name);
+    }
+    if (
+      discovered &&
+      (!discovered.has(path) ||
+        discovered.get(path)?.pkg.name !== name ||
+        pkg.name !== name)
+    ) {
+      throw new Error("Workspace listing disagrees with discovery");
+    }
+    entries.set(path, { directory, pkg, entry });
+  }
+  if (!entries.has(root) || (discovered && entries.size !== discovered.size)) {
+    throw new Error("Incomplete workspace inventory");
+  }
+  return entries;
+}
+
+function checkWorkspace(
+  output: Output,
+  installed: boolean,
+  discovered: Map<string, WorkspaceProject> | undefined,
+): Verdict {
   const problems: Diagnostic[] = [];
   const prerequisite = installed ? "env-dependencies" : "env-lockfile";
   const report = (
@@ -207,22 +262,34 @@ function checkWorkspace(output: Output, installed: boolean): Verdict {
       throw new Error("Cannot list workspace");
     }
     const projects: unknown = JSON.parse(output.stdout);
-    if (
-      !Array.isArray(projects) ||
-      !projects.some((entry) => object(entry).path === resolve("."))
-    ) {
-      throw new Error("Missing workspace root");
+    if (!Array.isArray(projects) || !discovered)
+      throw new Error("Missing workspace inventory");
+    let inventory: Map<string, WorkspaceProject>;
+    try {
+      inventory = workspaceProjects(projects, discovered);
+    } catch {
+      return verdict([
+        diagnostic(
+          prerequisite,
+          "ENV-WORKSPACE-ENUMERATION",
+          "The pnpm listing disagrees with workspace discovery.",
+          {
+            source: "pnpm-workspace.yaml",
+            expected:
+              "exactly one entry per discovered workspace with its manifest name",
+            remediation:
+              "Check workspace patterns, manifest names and the pnpm listing.",
+          },
+        ),
+      ]);
     }
-    const entries = projects.map(object);
-    for (const entry of entries) {
-      if (typeof entry.path !== "string")
-        throw new Error("Missing importer path");
-      const directory = relative(resolve("."), entry.path) || ".";
-      // Reports only include safe, project-relative paths and validated pins.
-      if (!/^(?:\.|[\w-]+(?:\/[\w-]+)*)$/.test(directory))
-        throw new Error("Invalid importer path");
+    const workspacePaths = new Map(
+      [...inventory].flatMap(([path, { pkg }]) =>
+        typeof pkg.name === "string" ? [[pkg.name, path] as const] : [],
+      ),
+    );
+    for (const [path, { directory, pkg, entry }] of inventory) {
       const source = join(directory, "package.json");
-      const pkg = manifest(directory);
       for (const field of dependencyFields) {
         const declared = object(pkg[field] ?? {});
         const locked = object(entry[field] ?? {});
@@ -237,12 +304,10 @@ function checkWorkspace(output: Output, installed: boolean): Verdict {
           const lockedVersion =
             typeof target.version === "string" ? target.version : "";
           const workspace =
-            specifier === "workspace:*" &&
-            entries.find((project) => project.name === name);
+            specifier === "workspace:*" && workspacePaths.get(name);
           if (!installed) {
             const matches = workspace
-              ? typeof workspace.path === "string" &&
-                lockedVersion === `link:${relative(entry.path, workspace.path)}`
+              ? lockedVersion === `link:${relative(path, workspace)}`
               : version(specifier) !== undefined && lockedVersion === specifier;
             if (!matches)
               report(
@@ -260,7 +325,7 @@ function checkWorkspace(output: Output, installed: boolean): Verdict {
               const local = join(directory, "node_modules", name);
               if (
                 workspace
-                  ? realpathSync(local) !== workspace.path
+                  ? realpathSync(local) !== workspace
                   : manifest(local).version !== specifier || !version(specifier)
               ) {
                 throw new Error("Unexpected installed dependency");
@@ -376,17 +441,65 @@ const biomeMissing = diagnostic(
   },
 );
 
+function postgresImages(source: string): string[] {
+  const lines = source
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !line.trimStart().startsWith("#"));
+  const start = lines.indexOf("services:");
+  if (
+    start < 0 ||
+    lines.filter((line) => /^services:/.test(line)).length !== 1
+  ) {
+    throw new Error("Missing or ambiguous Compose services");
+  }
+  const services = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith(" ")) break;
+    services.push(line);
+  }
+  const definitions = services.filter((line) => /^ {2}\S/.test(line));
+  const postgres = services.indexOf("  postgres:");
+  if (
+    postgres < 0 ||
+    definitions.some((line) => !/^ {2}[\w-]+:[ \t]*$/.test(line)) ||
+    definitions.filter((line) => line.trim() === "postgres:").length !== 1
+  ) {
+    throw new Error("Unsupported Compose service declaration");
+  }
+  const properties = [];
+  for (const line of services.slice(postgres + 1)) {
+    if (!line.startsWith("    ")) break;
+    if (/^ {4}image:/.test(line)) properties.push(line);
+  }
+  const image = properties[0]?.match(/^ {4}image:[ \t]+(\S+)[ \t]*$/)?.[1];
+  if (!image || properties.length !== 1)
+    throw new Error("Missing or ambiguous Compose image");
+  return [image];
+}
+
+function dockerfileImages(source: string): string[] {
+  const stages = new Set<string>();
+  const images: string[] = [];
+  for (const line of source.split(/\r?\n/)) {
+    if (!/^\s*FROM\b/i.test(line)) continue;
+    const [, base, alias] = /^FROM (\S+) AS ([\w-]+)[ \t]*$/.exec(line) ?? [];
+    if (!base || !alias || stages.has(alias))
+      throw new Error("Unsupported Dockerfile stage");
+    if (!stages.has(base)) images.push(base);
+    stages.add(alias);
+  }
+  return images;
+}
+
 function checkImages(
   output: Output,
   id: string,
   file: string,
-  pattern: RegExp,
+  extract: (source: string) => string[],
 ): Verdict {
   const imagePattern = /^([a-z0-9./:_-]+)@((?:sha256:)[a-f0-9]{64})$/;
   try {
-    const references = [...read(file).matchAll(pattern)].map(
-      (match) => match[1] ?? "",
-    );
+    const references = extract(read(file));
     if (
       !references.length ||
       references.some((ref) => !imagePattern.test(ref)) ||
@@ -451,7 +564,16 @@ const images = [
   "{{.Repository}} {{.Digest}}",
 ] as const;
 
-export const environmentChecks = (
+type EnvironmentProbe = Omit<
+  Extract<Check, { command: readonly string[] }>,
+  "environment" | "required" | "timeoutMs"
+>;
+
+function environmentCheck(check: EnvironmentProbe): Check {
+  return { ...check, environment: true, required: true, timeoutMs: 10_000 };
+}
+
+const environmentChecks = (
   [
     {
       id: "env-node",
@@ -514,20 +636,6 @@ export const environmentChecks = (
       launchFailure: biomeMissing,
     },
     {
-      id: "env-lockfile",
-      profile: "fast",
-      dependencies: ["env-pnpm"],
-      command: listLockfile,
-      classify: (output) => checkWorkspace(output, false),
-    },
-    {
-      id: "env-dependencies",
-      profile: "fast",
-      dependencies: ["env-pnpm"],
-      command: ["pnpm", "list", "--recursive", "--depth", "-1", "--json"],
-      classify: (output) => checkWorkspace(output, true),
-    },
-    {
       id: "env-permissions",
       profile: "fast",
       command: [process.execPath, "--version"],
@@ -555,7 +663,7 @@ export const environmentChecks = (
           output,
           "env-postgres-image",
           "compose.yaml",
-          /^ {2}postgres:[ \t]*\n(?:^ {4}[^\n]*\n)*?^ {4}image:[ \t]*(\S+)[ \t]*$/gm,
+          postgresImages,
         ),
     },
     {
@@ -580,18 +688,70 @@ export const environmentChecks = (
           output,
           "env-production-images",
           "Dockerfile",
-          /^FROM (\S+@\S+) AS \S+[ \t]*$/gm,
+          dockerfileImages,
         ),
     },
-  ] satisfies Omit<
-    Extract<Check, { command: readonly string[] }>,
-    "environment" | "required" | "timeoutMs"
-  >[]
-).map(
-  (check): Check => ({
-    ...check,
-    environment: true,
-    required: true,
-    timeoutMs: 10_000,
-  }),
-);
+  ] satisfies EnvironmentProbe[]
+).map(environmentCheck);
+
+export function createEnvironmentChecks(): Check[] {
+  let discovered: Map<string, WorkspaceProject> | undefined;
+  const workspaceChecks: EnvironmentProbe[] = [
+    {
+      id: "env-workspaces",
+      profile: "fast",
+      dependencies: ["env-pnpm"],
+      command: [
+        "pnpm",
+        "--recursive",
+        "--include-workspace-root",
+        "--no-sort",
+        "exec",
+        "--",
+        process.execPath,
+        "-p",
+        "JSON.stringify({ path: process.cwd() })",
+      ],
+      classify: (output) => {
+        try {
+          if (output.exitCode !== 0 || output.truncated)
+            throw new Error("Discovery failed");
+          const rows: unknown[] = output.stdout
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line));
+          discovered = workspaceProjects(rows);
+          return passed;
+        } catch {
+          return verdict([
+            diagnostic(
+              "env-workspaces",
+              "ENV-WORKSPACE-ENUMERATION",
+              "Could not establish the workspace inventory.",
+              {
+                source: "pnpm-workspace.yaml",
+                remediation:
+                  "Check that the configured pnpm workspace projects contain readable, uniquely named manifests.",
+              },
+            ),
+          ]);
+        }
+      },
+    },
+    {
+      id: "env-lockfile",
+      profile: "fast",
+      dependencies: ["env-workspaces"],
+      command: listLockfile,
+      classify: (output) => checkWorkspace(output, false, discovered),
+    },
+    {
+      id: "env-dependencies",
+      profile: "fast",
+      dependencies: ["env-workspaces"],
+      command: ["pnpm", "list", "--recursive", "--depth", "-1", "--json"],
+      classify: (output) => checkWorkspace(output, true, discovered),
+    },
+  ];
+  return [...environmentChecks, ...workspaceChecks.map(environmentCheck)];
+}

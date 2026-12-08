@@ -298,7 +298,7 @@ function fixtureCli(t: TestContext, checks: Check[], executor: string) {
   });
   writeFileSync(
     join(engine, "checks.ts"),
-    `export const checks = ${JSON.stringify(checks)};`,
+    `export const createChecks = () => ${JSON.stringify(checks)};`,
   );
   writeFileSync(join(engine, "process.ts"), executor);
   return (...args: string[]) => {
@@ -418,7 +418,7 @@ async function assertSignalTeardown(t: TestContext, doctor: boolean) {
   });
   writeFileSync(
     join(engine, "checks.ts"),
-    `export const checks = [
+    `export const createChecks = () => [
       { id: "lint", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, command: [process.execPath, process.env.FORGE_FIXTURE], timeoutMs: 5_000 },
       { id: "unit", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, unavailable: "fixture" },
     ];`,
