@@ -19,7 +19,7 @@
     "test:verification": "node --test tooling/verification/*.test.ts",
     "typecheck": "tsc --project tsconfig.json && tsc --project tooling/verification/tsconfig.json && pnpm --recursive run typecheck",
     "contracts:generate": "pnpm --filter @forge/api contracts:export && pnpm --filter @forge/client generate",
-    "contracts:check": "node tooling/check-contracts.mjs && pnpm contracts:generate && node tooling/check-contracts.mjs"
+    "contracts:check": "node tooling/check-contracts.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

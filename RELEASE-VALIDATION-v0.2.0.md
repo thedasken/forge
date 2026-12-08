@@ -2,7 +2,7 @@
 
 Statut : protocole de release à exécuter en V13. La [baseline V00](docs/audits/v0.2-baseline.md) fournit les mesures v0.1 et des prototypes. Renseigner commit candidat, OS, versions, commandes, durées, preuves, résultat et limites. Utiliser uniquement des copies et ressources jetables.
 
-La [preuve V01](docs/audits/v0.2-v01-validation.md) couvre la tranche CLI et lint sur les deux variantes. Elle ne clôt pas la matrice de release. La [preuve V02](docs/audits/v0.2-v02-validation.md) couvre les prérequis locaux et Doctor, y compris les scénarios hors ligne et les blocages simulés.
+La [preuve V01](docs/audits/v0.2-v01-validation.md) couvre la tranche CLI et lint sur les deux variantes. Elle ne clôt pas la matrice de release. La [preuve V02](docs/audits/v0.2-v02-validation.md) couvre les prérequis locaux et Doctor, y compris les scénarios hors ligne et les blocages simulés. La [preuve V03](docs/audits/v0.2-v03-validation.md) couvre les contrats et la génération isolée.
 
 ## Matrice de validation
 
@@ -13,7 +13,7 @@ La [preuve V01](docs/audits/v0.2-v01-validation.md) couvre la tranche CLI et lin
 | R03 | Erreur type/lint et import interdit/cycle injectés | Code 1, diagnostics précis, indépendants poursuivis | VE-03,07 |
 | R04 | Config invalide, graphe cyclique, contrôle inconnu | Code 3, aucune exécution | VE-02 |
 | R05 | Docker indisponible, timeout, SIGINT | 2/130, blocages explicites, nettoyage contrôlé | VE-05,20 |
-| R06 | Contrat périmé, worktree dirty | Drift rejeté, changements préservés | VE-06 |
+| R06 | Contrat périmé, artefact absent ou obsolète, worktree modifié et cohérent | Deux générations identiques, dérive rejetée, worktree cohérent accepté et changements préservés | VE-06 |
 | R07 | Couverture insuffisante, only/skip, comportement cassé | Rejet | VE-08–10 |
 | R08 | Deux suites concurrentes, DB dev simulée et sentinelle externe, variables PostgreSQL/Compose ambiantes injectées | Aucune contamination ni accès externe | VE-11,12 |
 | R09 | E2E minimal et Tasks, reload, erreur navigateur et axe injectées | Parcours valides passent, anomalies couvertes échouent | VE-13,14 |

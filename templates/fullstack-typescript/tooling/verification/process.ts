@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { Output, Verdict } from "./config.ts";
 import type { Execute } from "./scheduler.ts";
 
@@ -35,7 +38,7 @@ function defaultVerdict({ exitCode }: Output): Verdict {
   };
 }
 
-export const execute: Execute = (check, signal) =>
+const run: Execute = (check, signal) =>
   new Promise((resolve) => {
     const started = performance.now();
     const [file, ...args] = check.command;
@@ -97,7 +100,7 @@ export const execute: Execute = (check, signal) =>
         durationMs: Math.round(performance.now() - started),
         ...(exitCode !== null && { exitCode }),
         ...(reason !== undefined && { reason }),
-        ...(!check.environment && { output }),
+        ...(!check.environment && !check.privateScratch && { output }),
       });
     }
 
@@ -144,7 +147,7 @@ export const execute: Execute = (check, signal) =>
     }
 
     const deadline = setTimeout(
-      () => stop("timeout", `Exceeded ${check.timeoutMs} ms`),
+      () => stop("timeout", `Command exceeded ${check.timeoutMs} ms`),
       check.timeoutMs,
     );
     child.stdout.on("data", (chunk: Buffer) => stdout.add(chunk));
@@ -193,3 +196,75 @@ export const execute: Execute = (check, signal) =>
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
   });
+
+export const execute: Execute = async (check, signal) => {
+  if (!check.privateScratch) return run(check, signal);
+  const started = performance.now();
+  const duration = () => Math.round(performance.now() - started);
+  let scratch: string;
+  try {
+    const parent = await fs.realpath(tmpdir());
+    const fromProject = relative(await fs.realpath(process.cwd()), parent);
+    if (
+      !isAbsolute(fromProject) &&
+      fromProject !== ".." &&
+      !fromProject.startsWith(`..${sep}`)
+    ) {
+      throw new Error();
+    }
+    scratch = await fs.mkdtemp(join(parent, "forge-check-"));
+  } catch {
+    return {
+      status: signal.aborted ? "cancelled" : "error",
+      durationMs: duration(),
+      ...(signal.aborted && { reason: "Run interrupted" }),
+      diagnostics: [
+        check.privateScratch === true
+          ? {
+              severity: "error",
+              message: "Could not create a private temporary directory.",
+              remediation:
+                "Select a writable temporary directory outside the project with sufficient space.",
+            }
+          : check.privateScratch.prepareFailure,
+      ],
+    };
+  }
+  let outcome: Awaited<ReturnType<Execute>>;
+  try {
+    outcome = signal.aborted
+      ? { status: "cancelled", diagnostics: [], durationMs: 0 }
+      : await run({ ...check, command: [...check.command, scratch] }, signal);
+  } catch {
+    outcome = {
+      status: "error",
+      durationMs: 0,
+      diagnostics: [],
+      reason: "Executor failed unexpectedly",
+    };
+  }
+  // The worker deadline ends when run settles, before directory removal.
+  try {
+    await fs.rm(scratch, { recursive: true, force: true });
+  } catch {
+    outcome.status = "error";
+    outcome.diagnostics = [
+      ...outcome.diagnostics,
+      {
+        severity: "error",
+        message: `Could not remove private temporary directory ${basename(scratch)}.`,
+        remediation:
+          "Check permissions and remove that directory from the temporary location used by this run.",
+      },
+    ];
+  }
+  if (signal.aborted) {
+    outcome.status = "cancelled";
+    if (outcome.reason !== "Run interrupted") {
+      outcome.reason = outcome.reason
+        ? `${outcome.reason} Run interrupted`
+        : "Run interrupted";
+    }
+  }
+  return { ...outcome, durationMs: duration() };
+};

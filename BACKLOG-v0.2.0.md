@@ -7,7 +7,7 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 | V00 Audit et baseline | P0 | — | Toutes |
 | V01 Moteur CLI et scheduler | P0 | V00 | VE-01–04,20 |
 | V02 Environment/doctor | P1 | V01 | VE-05 |
-| V03 Contrats | P0 | V01 | VE-06 |
+| V03 Contrats | P0 | V01, V02 | VE-06 |
 | V04 Fitness functions | P0 | V01 | VE-07 |
 | V05 Isolation PostgreSQL | P0 | V02 | VE-11,12 |
 | V06 Indépendance des variantes | P0 | V05 | VE-19 |
@@ -44,8 +44,9 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 - Acceptation : Docker absent ne bloque pas lint. Une version incompatible bloque les contrôles concernés. Un prérequis obligatoire manquant ou en attente donne 2. Les preuves distinguent contrôles locaux, scénarios simulés et installation gelée complète en V13. Le navigateur relève de V07.
 
 ## V03 — Contrats
-- Réutiliser tooling/check-contracts.mjs et génération offline. Vérifier absence de drift sans écraser un worktree dirty ; intégrer Standard/Full et commande native.
-- Acceptation : deux générations identiques, drift volontaire rejeté, modifications locales préservées, deux variantes. Documenter usage avant commit ; enforcement CI mutualisé hors périmètre.
+- Décisions approuvées : worktree courant comme source de vérité, deux générations indépendantes dans des copies temporaires, inventaires complets et comparaison octet par octet. Un projet modifié mais cohérent réussit.
+- Partager la vérification en lecture seule entre la commande native et le moteur (Standard, Full et sélection ciblée). Réutiliser la génération OpenAPI/Orval et l'installation locale, sans Docker, PostgreSQL, Internet ni réparation automatique.
+- Acceptation : dérive, fichiers manquants ou obsolètes, non-déterminisme et erreurs d'exécution distingués. Valider les deux variantes, les modifications concurrentes, l'interruption et la préservation des sources, index, artefacts et dépendances.
 
 ## V04 — Fitness functions
 - Valider l’installation pnpm du parseur isolé et refuser un graphe TypeScript incomplet ou non résolu. Implémenter ARCH-01–14 selon spec ; analyser alias et cycles intermodules ; conventions non automatisables clairement identifiées ; exceptions ciblées.

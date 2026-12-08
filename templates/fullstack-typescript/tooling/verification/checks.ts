@@ -1,5 +1,6 @@
 import { classifyBiome } from "./biome.ts";
 import type { Check, Profile } from "./config.ts";
+import { classifyContracts } from "./contract-result.ts";
 import { createEnvironmentChecks } from "./environment.ts";
 
 function pending(profile: Profile, ticket: string, ...ids: string[]): Check[] {
@@ -43,10 +44,24 @@ export const createChecks = (): readonly Check[] => [
     ...check,
     dependencies: workspace,
   })),
-  ...pending("standard", "V03", "contracts").map((check) => ({
-    ...check,
+  {
+    id: "contracts",
+    profile: "standard",
+    required: true,
     dependencies: workspace,
-  })),
+    command: [process.execPath, "tooling/verification/contract-worker.ts"],
+    timeoutMs: 60_000,
+    classify: classifyContracts,
+    privateScratch: {
+      prepareFailure: {
+        severity: "error",
+        ruleId: "CONTRACT-SNAPSHOT-ERROR",
+        message: "Could not prepare temporary contract verification files.",
+        remediation:
+          "Select a writable temporary directory outside the project with sufficient space.",
+      },
+    },
+  },
   ...pending("standard", "V05", "postgres-integration").map((check) => ({
     ...check,
     dependencies: postgres,

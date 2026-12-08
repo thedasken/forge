@@ -50,11 +50,19 @@ function argumentsFor(args: string[]) {
   };
 }
 
-async function main(args: string[]) {
+export async function main(args: string[], nativeContracts = false) {
   let options: ReturnType<typeof argumentsFor>;
   let selected: ReturnType<typeof resolveChecks>;
   try {
-    options = argumentsFor(args);
+    if (
+      nativeContracts &&
+      args.some((arg) => arg !== "--json" && arg !== "--verbose")
+    ) {
+      throw new Error("contracts:check accepts only --json and --verbose.");
+    }
+    options = argumentsFor(
+      nativeContracts ? ["--check", "contracts", ...args] : args,
+    );
     selected = resolveChecks(
       createChecks(),
       options.list ? "full" : options.profile,
@@ -178,6 +186,7 @@ async function main(args: string[]) {
       checks: results,
       interruption,
       json: options.json ?? false,
+      persistReport: !nativeContracts,
     });
   } finally {
     process.off("SIGINT", interrupt);
@@ -185,4 +194,4 @@ async function main(args: string[]) {
   }
 }
 
-process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

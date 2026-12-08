@@ -46,6 +46,9 @@ verify() (
   [[ $doctor_standard == 0 || $doctor_standard == 2 ]]
   expect_run 2 doctor-full verify:doctor --profile full --verbose
   expect_run 0 targeted verify --check lint --verbose
+  pnpm contracts:check
+  pnpm verify --check contracts
+  expect_run 0 contracts verify --check contracts
   expect_run 2 fast verify:fast
   expect_run 2 standard verify
   expect_run 2 full verify:full
@@ -74,6 +77,29 @@ exit 127
 SH
   chmod +x "$scratch/no-docker/docker"
   PATH="$scratch/no-docker:$PATH" expect_run 2 no-docker verify
+  PATH="$scratch/no-docker:$PATH" expect_run 0 contracts-no-docker verify --check contracts
+
+  routes=apps/api/src/modules/health/interface/http/routes.ts
+  cp "$routes" "$scratch/$variant-original-routes"
+  sed 's|"/health/live"|"/health/live-staged"|' "$scratch/$variant-original-routes" >"$routes"
+  git add "$routes"
+  sed 's|"/health/live"|"/health/live-worktree"|' "$scratch/$variant-original-routes" >"$routes"
+  cp .git/index "$scratch/$variant-contract-index"
+  expect_run 1 contracts-drift verify --check contracts
+  expect_run 1 native-drift contracts:check
+  pnpm contracts:generate
+  grep -Fq '"/api/health/live-worktree"' packages/client/generated/openapi.json
+  expect_run 0 contracts-dirty verify --check contracts
+  cmp .git/index "$scratch/$variant-contract-index"
+  obsolete=packages/client/generated/obsolete.ts
+  echo '// removed endpoint' >"$obsolete"
+  rm packages/client/test/generated/client.ts
+  expect_run 1 contracts-inventory verify --check contracts
+  rm "$obsolete"
+  cp "$scratch/$variant-original-routes" "$routes"
+  pnpm contracts:generate
+  # Restore only the index in this disposable smoke project.
+  cp "$scratch/$variant-clean-index" .git/index
   # Change the expected Node pin in this disposable project only.
   node --input-type=module -e '
     import { readFileSync, writeFileSync } from "node:fs";
@@ -154,6 +180,22 @@ assert.equal(noModules.checks.find(({ id }) => id === "env-dependencies").status
 const noDocker = readCase("no-docker");
 assert.equal(noDocker.checks.find(({ id }) => id === "env-docker").status, "error");
 assert.equal(noDocker.checks.find(({ id }) => id === "lint").status, "passed");
+assert.equal(noDocker.checks.find(({ id }) => id === "contracts").status, "passed");
+const contractSelection = { targets: ["contracts"] };
+for (const name of ["contracts", "contracts-no-docker", "contracts-dirty"]) {
+  const checks = checkRun(name, contractSelection, "passed", true, 0);
+  assert.deepEqual(checks.map(({ id }) => id), [
+    "env-node", "env-pnpm", "env-workspaces", "env-lockfile", "env-dependencies", "contracts",
+  ]);
+}
+const drift = checkRun("contracts-drift", contractSelection, "failed", true, 1).at(-1);
+assert.deepEqual(readCase("native-drift").checks.at(-1).diagnostics, drift.diagnostics);
+assert(drift.diagnostics.some(({ ruleId }) => ruleId === "CONTRACT-DRIFT"));
+const inventory = checkRun("contracts-inventory", contractSelection, "failed", true, 1).at(-1);
+assert(inventory.diagnostics.some(({ ruleId, file }) =>
+  ruleId === "CONTRACT-MISSING" && file === "packages/client/test/generated/client.ts"));
+assert(inventory.diagnostics.some(({ ruleId, file }) =>
+  ruleId === "CONTRACT-EXTRA" && file === "packages/client/generated/obsolete.ts"));
 assert.equal(noDocker.checks.find(({ id }) => id === "postgres-integration").status, "blocked");
 const mismatch = readCase("mismatch");
 assert.equal(mismatch.checks.find(({ id }) => id === "lint").status, "blocked");
@@ -163,6 +205,8 @@ for (const profile of ["fast", "standard", "full"]) {
   const checks = checkRun(profile, { profile }, "incomplete", false, 2);
   assert(checks.some(({ id, status }) => id === "lint" && status === "passed"));
   assert(checks.some(({ required, status, reason }) => required && status === "skipped" && reason));
+  assert.equal(checks.find(({ id }) => id === "contracts")?.status,
+    profile === "fast" ? undefined : "passed");
   assert(checks.length > previous.length);
   for (const id of previous) assert(checks.some((check) => check.id === id));
   previous = checks.map(({ id }) => id);

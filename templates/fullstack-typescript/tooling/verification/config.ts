@@ -43,6 +43,7 @@ export type Check = CheckDefinition &
         timeoutMs?: never;
         classify?: never;
         launchFailure?: never;
+        privateScratch?: never;
       }
     | {
         unavailable?: never;
@@ -50,6 +51,7 @@ export type Check = CheckDefinition &
         timeoutMs: number;
         classify?: (output: Output) => Verdict;
         launchFailure?: Diagnostic;
+        privateScratch?: true | { prepareFailure: Diagnostic };
       }
   );
 
@@ -107,7 +109,8 @@ export function resolveChecks(
         check.command !== undefined ||
         check.timeoutMs !== undefined ||
         check.classify !== undefined ||
-        check.launchFailure !== undefined
+        check.launchFailure !== undefined ||
+        check.privateScratch !== undefined
       ) {
         throw new Error(`Invalid unavailable check: ${check.id}`);
       }
@@ -120,7 +123,13 @@ export function resolveChecks(
       !Number.isInteger(check.timeoutMs) ||
       check.timeoutMs < 1 ||
       check.timeoutMs > maxTimerMs ||
-      (check.classify !== undefined && typeof check.classify !== "function")
+      (check.classify !== undefined && typeof check.classify !== "function") ||
+      (check.privateScratch !== undefined &&
+        check.privateScratch !== true &&
+        (check.privateScratch === null ||
+          typeof check.privateScratch !== "object" ||
+          typeof check.privateScratch.prepareFailure?.message !== "string" ||
+          check.privateScratch.prepareFailure.severity !== "error"))
     ) {
       throw new Error(`Invalid command, timeout or classifier: ${check.id}`);
     }

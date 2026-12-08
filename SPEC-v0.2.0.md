@@ -17,7 +17,7 @@ Hors périmètre : harness agentique, ICM avancée, CI/CD mutualisée, sélectio
 | VE-03 | Exécution hybride, deux contrôles simultanés par défaut, configurable ; branches indépendantes poursuivies, dépendants bloqués, ressources mutables non partagées simultanément. |
 | VE-04 | Statuts normalisés, codes de sortie, rapport JSON versionné validé par schéma ; aucun contrôle obligatoire non réussi ne permet un succès. |
 | VE-05 | Doctor et preflight ciblés : Node/pnpm selon pins, lockfile, Docker/Compose, navigateur, image, configuration et permissions selon profil. Aucun auto-install ni modification des sources. |
-| VE-06 | Contrats Zod/OpenAPI/Orval régénérés de façon déterministe hors des sources de travail ou restaurés sans perte ; drift rejeté, aucune dépendance DB, changements utilisateur préservés. |
+| VE-06 | Contrats Zod/OpenAPI/Orval vérifiés en lecture seule à partir du worktree courant. Deux générations isolées et indépendantes, comparaison des inventaires et des octets, puis rejet de toute dérive. La commande native et le moteur partagent la même implémentation hors ligne. |
 | VE-07 | Fitness functions statiques, positives et négatives, applicables à de nouveaux modules ; exceptions précises, motivées, visibles et versionnées. |
 | VE-08 | Tests comportementaux : domaine pur, application avec ports fakes, repositories et API avec PostgreSQL réel, composants React, parcours E2E. Exigences traçables par IDs légers lorsque disponibles. |
 | VE-09 | Couverture lignes bloquante : domaine 90 %, application 85 %, infrastructure 70 %, HTTP 80 %, frontend 70 %. Inclure fichiers non exécutés ; mesurer branches, fonctions et statements sans seuil supplémentaire initial. |
@@ -98,3 +98,14 @@ Migrations : fresh, upgrade depuis référence antérieure avec fixtures compati
 ## 6. Sources et limites
 
 Base : Idée.txt (vision), release-validation-v0.1.0.md (candidate 29870ffaf443ed030d20e942a50bf6abbe47c496), Branch · Fondations du projet v0.1.txt (backlog empirique), FORGE-RETROSPECTIVE.md (Chronos main 1a77ddd : 91 tests réussis, deux défauts reproduits hors suites, navigateur temporaire, Node local divergent). Les règles de Chronos ne deviennent pas des règles métier Forge. La baseline V00 consigne les versions observées, les mesures et les limites des prototypes. Conserver les scripts critiques disponibles avec les preuves versionnées.
+
+## Décisions V03
+
+Le worktree courant fournit les entrées, y compris les fichiers non suivis et
+les modifications indexées ou non, avec priorité au contenu sur disque. Un
+worktree modifié et cohérent réussit. La vérification compare les inventaires
+complets et les octets de deux générations indépendantes, puis ceux des
+artefacts présents dans le projet. La commande native et le moteur utilisent
+la même vérification. Les dépendances locales suffisent, sans Docker,
+PostgreSQL, Internet ni installation automatique. Seule la commande explicite
+`pnpm contracts:generate` régénère les artefacts du projet.
