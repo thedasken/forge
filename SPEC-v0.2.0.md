@@ -1,0 +1,92 @@
+# Forge v0.2.0 — Verification Engineering
+
+Statut : spécification issue du cadrage validé ; audit V00 requis avant implémentation. Les exigences ci-dessous sont normatives ; les choix techniques conditionnels et valeurs initiales sont à confirmer par mesure. Aucun résultat de test v0.2 n'est revendiqué.
+
+## 1. Objectif et périmètre
+
+Fournir aux projets générés un moteur de vérification autonome, déterministe, utilisable par humain, agent et CI, sans LLM, sans correction automatique et sans dépendance à un registre Forge. Le code du moteur est embarqué par Copier, séparé de la configuration applicative pour permettre une extraction ultérieure. Conserver les acquis v0.1 : monorepo pnpm, Fastify hexagonal, PostgreSQL/Drizzle, React/Vite, Zod/OpenAPI/Orval, Biome, Vitest, Docker Compose, variantes minimale et Tasks, installation gelée et génération reproductible.
+
+Hors périmètre : harness agentique, ICM avancée, CI/CD mutualisée, sélection intelligente des tests, publication de package partagé, mutation testing, property-based testing, régression visuelle avancée, exploration autonome du navigateur, performance applicative. Les conventions de validation humaine ne sont pas des protections techniques contre un agent qui peut modifier le moteur.
+
+## 2. Exigences
+
+| ID | Exigence et critère d'acceptation |
+|---|---|
+| VE-01 | CLI unifiée et profils cumulatifs ; chaque contrôle sélectionné et ses prérequis sont exécutés au plus une fois. Contrôle ciblé ne vaut pas validation d'un profil entier. |
+| VE-02 | Configuration TypeScript déclarative validée : IDs uniques, commandes argv sans shell, dépendances existantes et acycliques, profils, timeouts, ressources exclusives. Configuration invalide rejetée avant exécution. |
+| VE-03 | Exécution hybride, deux contrôles simultanés par défaut, configurable ; branches indépendantes poursuivies, dépendants bloqués, ressources mutables non partagées simultanément. |
+| VE-04 | Statuts normalisés, codes de sortie, rapport JSON versionné validé par schéma ; aucun contrôle obligatoire non réussi ne permet un succès. |
+| VE-05 | Doctor et preflight ciblés : Node/pnpm selon pins, lockfile, Docker/Compose, navigateur, image, configuration et permissions selon profil. Aucun auto-install ni modification des sources. |
+| VE-06 | Contrats Zod/OpenAPI/Orval régénérés de façon déterministe hors des sources de travail ou restaurés sans perte ; drift rejeté, aucune dépendance DB, changements utilisateur préservés. |
+| VE-07 | Fitness functions statiques, positives et négatives, applicables à de nouveaux modules ; exceptions précises, motivées, visibles et versionnées. |
+| VE-08 | Tests comportementaux : domaine pur, application avec ports fakes, repositories et API avec PostgreSQL réel, composants React, parcours E2E. Exigences traçables par IDs légers lorsque disponibles. |
+| VE-09 | Couverture lignes bloquante : domaine 90 %, application 85 %, infrastructure 70 %, HTTP 80 %, frontend 70 %. Inclure fichiers non exécutés ; mesurer branches, fonctions et statements sans seuil supplémentaire initial. |
+| VE-10 | Interdire only/skip par défaut ; toute suppression ou modification d'attente doit être justifiée ; baisse de seuil ou désactivation de règle soumise à revue humaine. Ne pas prétendre détecter automatiquement tout affaiblissement sémantique. |
+| VE-11 | PostgreSQL éphémère par suite, DB par worker, reset entre tests, migrations réelles, ports dynamiques. Testcontainers préféré sous réserve de compatibilité et bénéfice ; Compose conservé si audit défavorable. |
+| VE-12 | Isolation stricte : credentials générés, aucune connexion aux bases dev/prod, nettoyage limité aux ressources possédées, exécutions concurrentes en worktrees distincts. Fixtures locales et déterministes, horloge injectable lorsque nécessaire. |
+| VE-13 | Playwright persistant sur application compilée et smoke Docker ; Chromium obligatoire, Firefox/WebKit et responsive optionnels ; un worker par défaut, extensible. |
+| VE-14 | E2E comportementaux, locators accessibles, pas d'attente arbitraire ni retries par défaut ; erreurs JS, console, réseau et 5xx inattendues bloquantes, exceptions ciblées ; axe-core sur pages couvertes. |
+| VE-15 | Preuves par run : JSON, logs sur échec, screenshot et trace E2E sur échec ; pas de vidéo par défaut ; secrets exclus, rétention des dix derniers runs terminés. |
+| VE-16 | Migrations forward-only : installation vide, upgrade sur données, rejeu du migrateur, échec contrôlé. Expand/Contract si nécessaire. |
+| VE-17 | Détection conservatrice des opérations SQL à risque ; justification explicite et tests pour opérations destructives ; référence fiable pour historique immuable, drift modèle/migrations/schéma détecté dans le périmètre supporté. |
+| VE-18 | Utilitaires de concurrence (connexions distinctes, barrières, timeout), tests d'invariants et contraintes SQL ; mises à jour ciblées ou verrou/version selon le risque. |
+| VE-19 | Les deux variantes Copier passent la validation ; aucun contrôle générique ne suppose Tasks. Exemple Tasks fournit des tests métier de référence. |
+| VE-20 | Timeouts, arrêt des processus enfants et nettoyage sur interruption contrôlée ; rapport partiel si possible ; aucune promesse de nettoyage après SIGKILL. |
+| VE-21 | Documentation des commandes, règles, fixtures, limites et procédures de diagnostic ; validation sur une application indépendante avant release. |
+
+## 3. Architecture du moteur
+
+Structure proposée (adapter aux conventions réelles après V00) : `tooling/verification/{cli,config,types,runner,reporter}.ts`, schéma de rapport versionné, tests du moteur, `tests/e2e/` et `playwright.config.ts`. Le runner lance les commandes existantes via argv, collecte stdout/stderr et codes natifs ; les adaptateurs de résultat distinguent violations connues et erreurs d'exécution. Ne pas déduire aveuglément qu'un code non nul signifie un défaut métier. Les contrôles possèdent leurs ressources ; le runner gère l'annulation et le cycle de vie des processus. Les outils restent utilisables séparément.
+
+### CLI
+
+- `pnpm verify:fast`, `pnpm verify`, `pnpm verify:full`.
+- `pnpm verify:list`, `pnpm verify:doctor`, `pnpm verify:clean`.
+- `pnpm verify --check architecture`, `--json`, `--verbose` ; options compatibles et syntaxe exacte à tester.
+- JSON seul sur stdout en mode JSON ; progression sur stderr. Les sorties de pnpm lui-même doivent être prises en compte et testées.
+
+### Profils
+
+| Contrôle | Fast | Standard | Full |
+|---|:---:|:---:|:---:|
+| Preflight adapté, lint/format check, typecheck, architecture, unitaires/composants, métadonnées migrations | X | X | X |
+| Contrats, couverture, intégration PG, contraintes/concurrence, migrations manquantes/risques, build | | X | X |
+| E2E, accessibilité, upgrade, rejeu/échec, comparaison schéma, smoke production | | | X |
+
+Objectifs indicatifs à chaud : Fast <10 s, Standard <60 s, Full 1–5 min. Mesurer sans masquer les échecs. Mutualiser la couverture et les tests quand possible sans changer le sens du profil Fast. Les prérequis Docker ne bloquent pas les contrôles statiques indépendants.
+
+### Résultats et codes
+
+Statuts par contrôle : passed, failed, error, timeout, blocked, skipped, cancelled. Hors profil non sélectionné, pas un échec. Rapport global : passed si tous les obligatoires passent ; failed si défaut et exécution complète ; incomplete si obligatoire non exécuté correctement. `complete` indique si les contrôles obligatoires ont produit un verdict (passed/failed). Codes : 0 succès, 1 violation, 2 infrastructure/incomplet (prioritaire sur 1), 3 config/arguments, 130 SIGINT. Convention de statut global `incomplete` proposée pour lever une ambiguïté du cadrage.
+
+Rapport : schemaVersion=1, runId, profile ou sélection ciblée, status, complete, startedAt, durationMs, exitCode, summary par statut, checks (id, required, status, durationMs, exitCode natif si disponible, diagnostics, artifacts, raison de blocage/skip). Diagnostic : severity, ruleId si disponible, message, fichier/ligne si disponibles, détails structurés limités. Provenance : commit, dirty state, versions outils si disponibles. Chemins relatifs documentés. Rapport écrit même sur échec contrôlé ; conserver les rapports natifs utiles. Aucun secret dans les diagnostics.
+
+Artefacts : `.forge/verification/runs/<runId>/report.json`, logs/, coverage/, e2e/. Ignorés par Git ; rétention 10 runs terminés, nettoyage jamais sur run actif. Timeouts initiaux (secondes) : lint 30, types 60, architecture 30, unit 60, contrats 60, intégration 180, build 120, E2E 300, migrations 180, production 600. Ajuster sur mesures.
+
+## 4. Architecture Fitness Functions
+
+Outil : dependency-cruiser sous réserve de compatibilité. Biome reste le linter. Matrice intra-module : Domain→Domain ; Application→Application/Domain ; Infrastructure→Infrastructure/Application/Domain ; HTTP→HTTP/Application/Domain ; composition root→toutes couches. Domaine/application sans Fastify, Drizzle, pg, Zod ni contrats HTTP. Bibliothèques métier pures autorisées. Intermodules : API publique uniquement, port défini côté consommateur, adaptateur appelant le fournisseur ; cycles interdits. Pas d'accès aux repositories privés d'un autre module.
+
+| Règle | Contrôle |
+|---|---|
+| ARCH-01 à 04 | Cycles, indépendance domaine/application, sens des dépendances |
+| ARCH-05/06 | Encapsulation et absence de cycles intermodules |
+| ARCH-07 à 09 | Isolation frontend/backend, indépendance contrats et client généré |
+| ARCH-10/11 | Frontières features React, shared UI indépendant des features |
+| ARCH-12 | Dépendances non déclarées ou non résolues |
+| ARCH-13 | Appels HTTP métier via client généré, exceptions explicites |
+| ARCH-14 | Injection des dépendances non déterministes (convention) |
+
+ARCH-01 à 13 bloquantes dans la mesure où un contrôle fiable est implémentable ; ARCH-13 nécessite éventuellement une analyse complémentaire au graphe. Documenter explicitement toute partie non automatisée. Tester imports relatifs/alias, cycles entre modules même sans cycle de fichiers, nouveaux modules et cas autorisés. Exceptions ciblées et visibles ; revue humaine non imposable par le seul moteur.
+
+## 5. Tests et données
+
+Couverture : définir les globs à partir des couches réelles ; exclusions limitées et motivées (généré, déclarations, fixtures). Une couche absente du minimal est non applicable, pas une couverture fictive ; une couche présente mais non testée ne passe pas. Politique exacte d'agrégation des suites à arrêter en V00/V06. Factories métier locales, AAA, temps et aléatoire contrôlés, pas de seed global métier obligatoire. Tests DB : pas de rollback global masquant les commits concurrents ; reset des données métier sans effacer le registre de migrations. Tests simultanés dans un même worker interdits sauf scénario explicitement orchestré.
+
+E2E : serveur compilé et frontend servi avec routage/proxy cohérents, DB de test dédiée ; un worker, contexte navigateur par test et reset des données. Smoke Docker isolé conserve les contrôles v0.1 (health/readiness, proxy, SPA, persistance, sécurité, échec migration). Chromium obligatoire ; desktop par défaut, autres configurations optionnelles. Locators role/label, testId si nécessaire, assertions auto-wait. Exceptions réseau/console déclarées par scénario. axe-core ne certifie pas WCAG. Traces uniquement sur données fictives, rétention et redaction.
+
+Migrations : fresh, upgrade depuis référence antérieure avec fixtures compatibles, replay du migrateur (pas du SQL brut), échec contrôlé selon garanties transactionnelles réelles. Comparer les données attendues, pas seulement le nombre de lignes. Détecter drift et modification historique contre référence fiable ; si référence nécessaire indisponible, signaler vérification incomplète plutôt que succès. Minimal sans historique métier : cas non applicable explicite, tests génériques de migration sur fixtures synthétiques. Analyse SQL conservatrice non exhaustive ; migrations destructives justifiées et testées. Concurrence : tests déterministes à connexions distinctes et barrières ; pas de promesse de détecter toute race condition. Invariants métier définis par l'application et renforcés en SQL lorsque pertinent.
+
+## 6. Sources et limites
+
+Base : Idée.txt (vision), release-validation-v0.1.0.md (candidate 29870ffaf443ed030d20e942a50bf6abbe47c496), Branch · Fondations du projet v0.1.txt (backlog empirique), FORGE-RETROSPECTIVE.md (Chronos main 1a77ddd : 91 tests réussis, deux défauts reproduits hors suites, navigateur temporaire, Node local divergent). Les règles de Chronos ne deviennent pas des règles métier Forge. Le dépôt courant n'a pas été inspecté ; versions et capacités des outils à vérifier en V00. Aucun code ni test v0.2 exécuté.
