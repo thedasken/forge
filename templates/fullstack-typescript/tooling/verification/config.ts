@@ -12,6 +12,11 @@ export interface Diagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   ruleId?: string;
+  expected?: string;
+  observed?: string;
+  prerequisite?: string;
+  remediation?: string;
+  source?: string;
   file?: string;
   line?: number;
 }
@@ -25,6 +30,7 @@ interface CheckDefinition {
   id: string;
   profile: Profile;
   required: boolean;
+  environment?: true;
   dependencies?: readonly string[];
   resources?: readonly string[];
 }
@@ -36,12 +42,14 @@ export type Check = CheckDefinition &
         command?: never;
         timeoutMs?: never;
         classify?: never;
+        launchFailure?: never;
       }
     | {
         unavailable?: never;
         command: readonly [string, ...string[]];
         timeoutMs: number;
         classify?: (output: Output) => Verdict;
+        launchFailure?: Diagnostic;
       }
   );
 
@@ -53,6 +61,7 @@ export function resolveChecks(
   profile: Profile,
   targets: readonly string[],
   concurrency: number,
+  environmentOnly = false,
 ): Check[] {
   if (
     !profiles.includes(profile) ||
@@ -74,7 +83,8 @@ export function resolveChecks(
     if (byId.has(check.id)) throw new Error(`Duplicate check ID: ${check.id}`);
     if (
       !profiles.includes(check.profile) ||
-      typeof check.required !== "boolean"
+      typeof check.required !== "boolean" ||
+      (check.environment !== undefined && check.environment !== true)
     ) {
       throw new Error(`Invalid profile or required flag: ${check.id}`);
     }
@@ -96,7 +106,8 @@ export function resolveChecks(
         !check.unavailable.trim() ||
         check.command !== undefined ||
         check.timeoutMs !== undefined ||
-        check.classify !== undefined
+        check.classify !== undefined ||
+        check.launchFailure !== undefined
       ) {
         throw new Error(`Invalid unavailable check: ${check.id}`);
       }
@@ -124,7 +135,14 @@ export function resolveChecks(
     const check = byId.get(id);
     if (!check) throw new Error(`Unknown check: ${id}`);
     visiting.add(id);
-    for (const dependency of check.dependencies ?? []) visit(dependency);
+    for (const dependency of check.dependencies ?? []) {
+      visit(dependency);
+      if (check.environment && !byId.get(dependency)?.environment) {
+        throw new Error(
+          `Environment check ${id} depends on application check ${dependency}`,
+        );
+      }
+    }
     visiting.delete(id);
     sorted.set(id, check);
   }
@@ -145,7 +163,10 @@ export function resolveChecks(
     for (const id of targets) select(id, true);
   } else {
     for (const check of checks) {
-      if (profiles.indexOf(check.profile) <= profiles.indexOf(profile))
+      if (
+        (!environmentOnly || check.environment) &&
+        profiles.indexOf(check.profile) <= profiles.indexOf(profile)
+      )
         select(check.id, check.required);
     }
   }

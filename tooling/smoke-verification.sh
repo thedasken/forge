@@ -35,13 +35,50 @@ verify() (
     fi
   }
 
+  cp package.json "$scratch/$variant-package"
+  cp pnpm-lock.yaml "$scratch/$variant-lockfile"
+  cp .git/index "$scratch/$variant-clean-index"
+
+  pnpm verify:doctor --profile fast
+  expect_run 0 doctor-fast verify:doctor --profile fast
+  doctor_standard=0
+  pnpm verify:doctor --json >"$scratch/$variant-doctor-standard.json" || doctor_standard=$?
+  [[ $doctor_standard == 0 || $doctor_standard == 2 ]]
+  expect_run 2 doctor-full verify:doctor --profile full --verbose
   expect_run 0 targeted verify --check lint --verbose
   expect_run 2 fast verify:fast
   expect_run 2 standard verify
   expect_run 2 full verify:full
   expect_run 0 list verify:list
   expect_run 3 invalid verify --check nonexistent
+  git_status=$(git --no-optional-locks status --porcelain --untracked-files=all)
+  test -z "$git_status"
+  cmp package.json "$scratch/$variant-package"
+  cmp pnpm-lock.yaml "$scratch/$variant-lockfile"
+  cmp .git/index "$scratch/$variant-clean-index"
+
+  mkdir -p "$scratch/no-docker"
+  cat >"$scratch/no-docker/docker" <<'SH'
+#!/bin/sh
+echo 'simulated Docker failure' >&2
+exit 127
+SH
+  chmod +x "$scratch/no-docker/docker"
+  PATH="$scratch/no-docker:$PATH" expect_run 2 no-docker verify
+  # Change the expected Node pin in this disposable project only.
+  node --input-type=module -e '
+    import { readFileSync, writeFileSync } from "node:fs";
+    const path = "package.json";
+    const pkg = JSON.parse(readFileSync(path, "utf8"));
+    pkg.engines.node = "0.0.0";
+    writeFileSync(path, JSON.stringify(pkg));
+  '
+  mismatch_exit=0
+  node tooling/verification/cli.ts --check lint --json >"$scratch/$variant-mismatch.json" || mismatch_exit=$?
+  test "$mismatch_exit" = 2
+  cp "$scratch/$variant-package" package.json
   test -z "$(git --no-optional-locks status --porcelain --untracked-files=all)"
+  cmp .git/index "$scratch/$variant-clean-index"
 
   fixture=tooling/typecheck.ts
   printf '\ndebugger;\n' >>"$fixture"
@@ -85,7 +122,27 @@ function checkRun(name, selection, status, complete, exitCode) {
 }
 const selection = { targets: ["lint"] };
 const targeted = checkRun("targeted", selection, "passed", true, 0);
-assert.deepEqual(targeted.map(({ id, status }) => [id, status]), [["lint", "passed"]]);
+assert.deepEqual(targeted.map(({ id, status }) => [id, status]), [
+  ["env-node", "passed"], ["env-pnpm", "passed"], ["env-biome", "passed"], ["lint", "passed"],
+]);
+const lintMs = targeted.find(({ id }) => id === "lint").durationMs;
+console.log(`Targeted lint ${readCase("targeted").durationMs} ms, lint subprocess ${lintMs} ms`);
+for (const profile of ["fast", "standard", "full"]) {
+  const name = `doctor-${profile}`;
+  const report = readCase(name);
+  assert.equal(report.mode, "doctor");
+  const checks = checkRun(name, { profile }, report.exitCode === 0 ? "passed" : "incomplete", report.exitCode === 0, report.exitCode);
+  assert(checks.every(({ id }) => id.startsWith("env-")));
+  if (profile === "full") assert(checks.some(({ id, status }) => id === "env-browser" && status === "skipped"));
+  console.log(`Doctor ${profile} ${report.durationMs} ms, exit ${report.exitCode}`);
+}
+const noDocker = readCase("no-docker");
+assert.equal(noDocker.checks.find(({ id }) => id === "env-docker").status, "error");
+assert.equal(noDocker.checks.find(({ id }) => id === "lint").status, "passed");
+assert.equal(noDocker.checks.find(({ id }) => id === "postgres-integration").status, "blocked");
+const mismatch = readCase("mismatch");
+assert.equal(mismatch.checks.find(({ id }) => id === "lint").status, "blocked");
+assert(mismatch.checks.find(({ id }) => id === "env-node").diagnostics.some(({ ruleId }) => ruleId === "ENV-NODE-VERSION"));
 let previous = [];
 for (const profile of ["fast", "standard", "full"]) {
   const checks = checkRun(profile, { profile }, "incomplete", false, 2);
@@ -97,7 +154,7 @@ for (const profile of ["fast", "standard", "full"]) {
 }
 assert.deepEqual(readCase("list").map(({ id }) => id), previous);
 assert.equal(readCase("invalid").exitCode, 3);
-const [violation] = checkRun("violation", selection, "failed", true, 1);
+const violation = checkRun("violation", selection, "failed", true, 1).find(({ id }) => id === "lint");
 assert(violation.diagnostics.some(({ ruleId }) => ruleId === "lint/suspicious/noDebugger"));
 const mixed = checkRun("mixed", { profile: "fast" }, "incomplete", false, 2);
 assert(mixed.some(({ id, status }) => id === "lint" && status === "failed"));

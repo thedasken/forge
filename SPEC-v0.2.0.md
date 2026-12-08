@@ -55,6 +55,14 @@ Structure proposée (adapter aux conventions réelles après V00) : `tooling/ver
 
 Cibles provisoires à chaud approuvées après V00 : Fast 20–30 s, Standard 60–90 s, Full 3–6 min. V00 a mesuré les commandes v0.1 séparément, dont le typecheck (10,33–12,77 s) et les tests workspace (15,28–16,07 s), ainsi que le smoke production à chaud (132,10 s). Les profils complets restent à mesurer. Mesurer sans masquer les échecs. Mutualiser la couverture et les tests quand possible sans changer le sens du profil Fast. Les prérequis Docker ne bloquent pas les contrôles statiques indépendants.
 
+### Décisions approuvées V02
+
+- Exiger les versions exactes de Node.js et pnpm déclarées dans `package.json` (`engines.node` et `packageManager`). Vérifier leur cohérence avec `.nvmrc` et le Dockerfile, sans dupliquer les pins dans le moteur.
+- Intégrer les prérequis granulaires au graphe existant. Un échec d’environnement bloque uniquement les dépendants et rend la vérification incomplète. Les profils restent cumulatifs.
+- Vérifier hors ligne les dépendances directes installées, les liens workspace et les versions résolues des importeurs via le listing natif du lockfile. L’installation propre gelée en V13 reste nécessaire pour la reproductibilité complète.
+- Doctor sélectionne uniquement les contrôles d’environnement du profil, avec sortie lisible ou JSON (`mode: "doctor"`). Les diagnostics structurés indiquent le prérequis, la source, les valeurs sûres et la remédiation. Les sorties brutes d’infrastructure sont exclues.
+- Toute vérification est en lecture seule hors artefacts habituels. Installation, téléchargement, mise à jour, réparation et démarrage de services relèvent d’une action explicite de l’opérateur. Le navigateur reste en attente de V07.
+
 ### Résultats et codes
 
 Statuts par contrôle : passed, failed, error, timeout, blocked, skipped, cancelled. Hors profil non sélectionné, pas un échec. Rapport global : passed si les contrôles obligatoires passent et que le run ne rencontre ni violation ni erreur ; failed si une violation est détectée dans une exécution complète ; incomplete en cas d’absence de verdict obligatoire, d’erreur d’exécution ou d’interruption. `complete` indique si les contrôles obligatoires ont produit un verdict (passed/failed). Une sélection ciblée rend ses prérequis obligatoires pour ce run. Arguments/configuration invalides : 3 avant exécution. Pour un run démarré, SIGINT (130) prime sur les erreurs et l’incomplétude (2), puis les violations (1) et le succès (0). SIGTERM contrôlé donne 2.

@@ -9,6 +9,7 @@ export type Selection = { profile: Profile } | { targets: string[] };
 export function reportRun({
   runId,
   selection,
+  doctor,
   startedAt,
   durationMs,
   checks,
@@ -17,6 +18,7 @@ export function reportRun({
 }: {
   runId: string;
   selection: Selection;
+  doctor: boolean;
   startedAt: string;
   durationMs: number;
   checks: CheckResult[];
@@ -26,6 +28,7 @@ export function reportRun({
   const report = {
     schemaVersion: 1,
     runId,
+    ...(doctor && { mode: "doctor" as const }),
     selection,
     startedAt,
     durationMs,
@@ -42,6 +45,7 @@ export function reportRun({
     const reason = `Could not write ${join(path, "report.json")}`;
     console.error(reason);
     report.status = "incomplete";
+    report.complete = false;
     if (report.exitCode !== 130) report.exitCode = 2;
     serialized = JSON.stringify({ ...report, reason }, null, 2);
   }
@@ -52,7 +56,7 @@ export function reportRun({
         ? `${selection.profile} profile`
         : `targeted checks (${selection.targets.join(", ")})`;
     console.log(
-      `${scope}: ${report.status} (exit ${report.exitCode}, run ${runId})`,
+      `${doctor ? "Doctor environment checks for " : ""}${scope}: ${report.status} (exit ${report.exitCode}, run ${runId})`,
     );
   }
   return report.exitCode;

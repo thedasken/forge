@@ -10,6 +10,7 @@ function argumentsFor(args: string[]) {
   const { values } = parseArgs({
     args,
     options: {
+      doctor: { type: "boolean" },
       profile: { type: "string", multiple: true },
       check: { type: "string", multiple: true },
       concurrency: { type: "string", multiple: true },
@@ -31,6 +32,8 @@ function argumentsFor(args: string[]) {
       "Use one valid --profile and one positive integer --concurrency.",
     );
   }
+  if (values.doctor && (targets.length || values.list))
+    throw new Error("Doctor accepts profile selection only.");
   if (targets.length && values.profile)
     throw new Error("Use --check or --profile for selection.");
   if (
@@ -57,6 +60,7 @@ async function main(args: string[]) {
       options.list ? "full" : options.profile,
       options.targets,
       options.concurrency,
+      options.doctor,
     );
   } catch (error) {
     const message =
@@ -66,7 +70,12 @@ async function main(args: string[]) {
     console.error(message);
     if (args.includes("--json"))
       console.log(
-        JSON.stringify({ schemaVersion: 1, error: message, exitCode: 3 }),
+        JSON.stringify({
+          schemaVersion: 1,
+          ...(args.includes("--doctor") && { mode: "doctor" }),
+          error: message,
+          exitCode: 3,
+        }),
       );
     return 3;
   }
@@ -94,7 +103,12 @@ async function main(args: string[]) {
     console.error(message);
     if (options.json)
       console.log(
-        JSON.stringify({ schemaVersion: 1, error: message, exitCode: 3 }),
+        JSON.stringify({
+          schemaVersion: 1,
+          ...(args.includes("--doctor") && { mode: "doctor" }),
+          error: message,
+          exitCode: 3,
+        }),
       );
     return 3;
   }
@@ -128,7 +142,28 @@ async function main(args: string[]) {
         if (options.verbose && output) {
           if (output.stdout) process.stderr.write(output.stdout);
           if (output.stderr) process.stderr.write(output.stderr);
-        } else if (!options.json) {
+        }
+        if ((!options.json || options.verbose) && !output) {
+          for (const {
+            message,
+            expected,
+            observed,
+            source,
+            remediation,
+          } of result.diagnostics) {
+            console.error(
+              [
+                message,
+                expected && `Expected ${expected}`,
+                observed && `Observed ${observed}`,
+                source && `Source ${source}`,
+                remediation,
+              ]
+                .filter(Boolean)
+                .join(" — "),
+            );
+          }
+        } else if (!options.json && !options.verbose) {
           for (const diagnostic of result.diagnostics)
             console.error(diagnostic.message);
         }
@@ -137,6 +172,7 @@ async function main(args: string[]) {
     return reportRun({
       runId,
       selection,
+      doctor: options.doctor ?? false,
       startedAt,
       durationMs: Math.round(performance.now() - started),
       checks: results,

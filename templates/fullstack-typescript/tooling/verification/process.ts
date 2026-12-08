@@ -43,6 +43,17 @@ export const execute: Execute = (check, signal) =>
     const stderr = capture();
     const child = spawn(file, args, {
       detached: true,
+      ...(file === "pnpm" && {
+        env: {
+          ...process.env,
+          COREPACK_ENABLE_NETWORK: "0",
+          COREPACK_ENABLE_AUTO_PIN: "0",
+          PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS: "false",
+          npm_config_manage_package_manager_versions: "false",
+          PNPM_CONFIG_OFFLINE: "true",
+          npm_config_offline: "true",
+        },
+      }),
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -51,6 +62,7 @@ export const execute: Execute = (check, signal) =>
     let exitCode: number | null = null;
     let stopped: "cancelled" | "timeout" | "error" | undefined;
     let reason: string | undefined;
+    let launchFailed = false;
     let escalation: NodeJS.Timeout | undefined;
     let drain: NodeJS.Timeout | undefined;
 
@@ -83,13 +95,23 @@ export const execute: Execute = (check, signal) =>
         durationMs: Math.round(performance.now() - started),
         ...(exitCode !== null && { exitCode }),
         ...(reason !== undefined && { reason }),
-        output,
+        ...(!check.environment && { output }),
       });
     }
 
     function finishStopped() {
       if (!stopped) return;
-      finish({ status: stopped, diagnostics: [] });
+      finish(
+        stopped === "error"
+          ? {
+              status: stopped,
+              diagnostics:
+                launchFailed && check.launchFailure
+                  ? [check.launchFailure]
+                  : [],
+            }
+          : { status: stopped, diagnostics: [] },
+      );
     }
 
     function stop(status: NonNullable<typeof stopped>, message: string) {
@@ -126,6 +148,7 @@ export const execute: Execute = (check, signal) =>
     child.stdout.on("data", (chunk: Buffer) => stdout.add(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderr.add(chunk));
     child.on("error", (error: NodeJS.ErrnoException) => {
+      launchFailed = true;
       stop(
         "error",
         `Could not execute ${check.id} (${error.code ?? "unknown error"}).`,

@@ -70,22 +70,72 @@ pnpm verify:list
 pnpm verify:fast
 pnpm verify
 pnpm verify:full
+pnpm verify:doctor
+pnpm verify:doctor --profile fast --json
+pnpm verify:doctor --profile standard
+pnpm verify:doctor --profile full
 pnpm test:verification
 ```
 
-Fast, Standard and Full are cumulative. V01 executes the existing lint
-script. Other required checks appear as skipped with the ticket that supplies
-them, so all three profiles are incomplete. A targeted run covers the
-requested checks and their prerequisites. Repeat `--check` to select
-multiple IDs. `--concurrency N` defaults to 2. Exclusive resources are
-held within a single run.
+Fast, Standard and Full are cumulative. Required checks assigned to later
+tickets are still pending, so application profiles remain incomplete. A
+targeted run includes the requested checks and their prerequisites. Targeted
+lint needs the pinned Node.js and pnpm versions and the project-local Biome
+executable. Repeat `--check` to select multiple IDs. `--concurrency N` defaults
+to 2. Exclusive resources are held within a single run.
+
+Doctor defaults to Standard and runs only environment checks. A successful
+Doctor run certifies the selected environment checks. The JSON report includes
+`"mode": "doctor"`. A missing resource is an error. A required check assigned
+to a later ticket is skipped, with its ticket in the reason.
+
+| Profile | Environment checks added |
+| --- | --- |
+| Fast | Exact toolchain pins, Biome executable, direct workspace dependencies, lockfile importers and report directory access |
+| Standard | Docker CLI and configured daemon access, Compose plugin and the local PostgreSQL image from `compose.yaml` |
+| Full | Pinned Dockerfile base images and the browser prerequisite assigned to V07 |
+
+Environment probes are read-only and use local resources. Provision missing
+packages, images or daemon access manually. The lockfile check uses pnpm's
+recursive lockfile-only listing and compares direct resolved versions and
+workspace links against the manifests. The installation check separately
+reads direct required dependency manifests and checks local workspace symlink
+targets. It also checks the executable links for the existing native verification tools. It checks the generated project's exact pins and `workspace:*` links.
+The native listing does not expose every specifier and lockfile setting.
+The Biome version probe also runs the project-local executable to confirm it starts. A clean
+frozen install is needed to validate the full resolution and installation.
+
+The authoritative pins are `engines.node` and `packageManager` in
+`package.json`. Doctor compares them with the current runtime and local pnpm
+and checks the corresponding `.nvmrc` and Dockerfile declarations. If the
+pnpm launcher fails before Doctor starts, invoke the CLI from the project root
+with a locally available Node.js that can execute its TypeScript entry point.
+
+```sh
+node tooling/verification/cli.ts --doctor --profile fast --json
+```
+
+If Node.js is missing or cannot load the entry point, use `command -v node pnpm`
+and `node --version`, then compare with `package.json` and `.nvmrc`. To inspect
+a locally installed pnpm without version switching, run the following and
+compare with `packageManager`. A shim without a cached runtime can still fail.
+
+```sh
+COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_AUTO_PIN=0 \
+  PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
+  npm_config_manage_package_manager_versions=false pnpm --version
+```
+
+An outer `pnpm verify:doctor` launcher can resolve its own runtime before the
+engine starts. Use the direct Node.js entry point to bypass that launcher when
+diagnosing missing or incompatible tooling offline.
 
 Each run writes `.forge/verification/runs/<runId>/report.json`. With
 `--json`, stdout contains one document and verbose tool output goes to
 stderr. `verify:list --json` returns the check catalog and invalid requests
 return a JSON error object. The Biome adapter recognizes source errors from
 the pinned tool's JSON reporter. For original source locations and messages,
-run `pnpm lint`. Verbose output can include raw source diagnostics and is
+run `pnpm lint`. Environment probes emit only selected diagnostic fields. Verbose lint output can include raw source diagnostics and is
 captured up to 1 MiB per stream.
 
 | Exit | Meaning |

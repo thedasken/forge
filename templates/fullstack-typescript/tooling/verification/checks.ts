@@ -1,5 +1,6 @@
 import { classifyBiome } from "./biome.ts";
 import type { Check, Profile } from "./config.ts";
+import { environmentChecks } from "./environment.ts";
 
 function pending(profile: Profile, ticket: string, ...ids: string[]): Check[] {
   return ids.map((id) => ({
@@ -10,31 +11,74 @@ function pending(profile: Profile, ticket: string, ...ids: string[]): Check[] {
   }));
 }
 
+const toolchain = ["env-node", "env-pnpm"];
+const workspace = [...toolchain, "env-lockfile", "env-dependencies"];
+const postgres = [...workspace, "env-postgres-image"];
+
 export const checks: readonly Check[] = [
+  ...environmentChecks,
+  {
+    id: "env-browser",
+    profile: "full",
+    required: true,
+    environment: true,
+    unavailable:
+      "Browser tooling and local Chromium verification are pending Forge V07.",
+  },
   {
     id: "lint",
     profile: "fast",
     required: true,
+    dependencies: [...toolchain, "env-biome"],
     command: ["pnpm", "lint", "--reporter=json", "--max-diagnostics=none"],
     timeoutMs: 30_000,
     classify: classifyBiome,
   },
-  ...pending("fast", "V02", "preflight"),
-  ...pending("fast", "V04", "architecture"),
+  ...pending("fast", "V04", "architecture").map((check) => ({
+    ...check,
+    dependencies: workspace,
+  })),
   ...pending("fast", "V08", "migration-metadata"),
-  ...pending("fast", "V10", "typecheck", "unit"),
-  ...pending("standard", "V03", "contracts"),
-  ...pending("standard", "V05", "postgres-integration"),
+  ...pending("fast", "V10", "typecheck", "unit").map((check) => ({
+    ...check,
+    dependencies: workspace,
+  })),
+  ...pending("standard", "V03", "contracts").map((check) => ({
+    ...check,
+    dependencies: workspace,
+  })),
+  ...pending("standard", "V05", "postgres-integration").map((check) => ({
+    ...check,
+    dependencies: postgres,
+  })),
   ...pending(
     "standard",
     "V08",
     "migration-model",
     "migration-history",
     "migration-sql-risk",
-  ),
-  ...pending("standard", "V10", "coverage", "build"),
-  ...pending("standard", "V12", "database-invariants"),
-  ...pending("full", "V07", "e2e", "accessibility", "production-smoke"),
+  ).map((check) => ({ ...check, dependencies: workspace })),
+  ...pending("standard", "V10", "coverage", "build").map((check) => ({
+    ...check,
+    dependencies: workspace,
+  })),
+  ...pending("standard", "V12", "database-invariants").map((check) => ({
+    ...check,
+    dependencies: postgres,
+  })),
+  ...pending("full", "V07", "e2e", "accessibility").map((check) => ({
+    ...check,
+    dependencies: [...postgres, "env-browser"],
+  })),
+  ...pending("full", "V07", "production-smoke").map((check) => ({
+    ...check,
+    dependencies: [
+      ...postgres,
+      "env-compose",
+      "env-production-images",
+      "env-browser",
+    ],
+  })),
   ...pending(
     "full",
     "V08",
@@ -43,5 +87,5 @@ export const checks: readonly Check[] = [
     "migration-replay",
     "migration-failure",
     "database-drift",
-  ),
+  ).map((check) => ({ ...check, dependencies: postgres })),
 ];

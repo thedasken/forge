@@ -413,11 +413,18 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   const address = server.address();
   assert(address && typeof address !== "string");
 
-  // Bypass pnpm's own signal handling so the signal reaches the real CLI.
-  const wrapper = join(cwd, "pnpm");
-  writeFileSync(wrapper, '#!/bin/sh\nexec "$FORGE_NODE" "$FORGE_FIXTURE"\n', {
-    mode: 0o700,
+  // Exercise the real CLI and process runner with a controlled check catalog.
+  const engine = join(cwd, "engine");
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), engine, {
+    recursive: true,
   });
+  writeFileSync(
+    join(engine, "checks.ts"),
+    `export const checks = [
+      { id: "lint", profile: "fast", required: true, command: [process.execPath, process.env.FORGE_FIXTURE], timeoutMs: 5_000 },
+      { id: "unit", profile: "fast", required: true, unavailable: "fixture" },
+    ];`,
+  );
   const fixture = fileURLToPath(
     new URL("./fixtures/process-tree.mjs", import.meta.url),
   );
@@ -426,13 +433,20 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   t.after(() => controller.abort());
   const child = spawn(
     process.execPath,
-    [cli, "--json", "--check", "lint", "--check", "unit", "--concurrency", "1"],
+    [
+      join(engine, "cli.ts"),
+      "--json",
+      "--check",
+      "lint",
+      "--check",
+      "unit",
+      "--concurrency",
+      "1",
+    ],
     {
       cwd,
       env: {
         ...process.env,
-        PATH: `${cwd}:${process.env.PATH}`,
-        FORGE_NODE: process.execPath,
         FORGE_FIXTURE: fixture,
         FORGE_FIXTURE_PORT: String(address.port),
       },
