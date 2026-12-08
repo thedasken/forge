@@ -66,7 +66,7 @@ function project(t: TestContext) {
     observed = pnpmVersion,
     lock = JSON.stringify(projects),
     installed = JSON.stringify(projects),
-    expected = projects.map(({ path }) => JSON.stringify({ path })).join("\n"),
+    patterns = ["apps/*", "packages/*", "extensions/**"],
   ) {
     program(
       "bin/pnpm",
@@ -79,7 +79,7 @@ case "$*" in
   --version) echo '${observed}' ;;
   *--lockfile-only*) printf '%s\\n' '${lock}' ;;
   'list --recursive --depth -1 --json') printf '%s\\n' '${installed}' ;;
-  *--include-workspace-root*exec*) printf '%s\\n' '${expected}' ;;
+  'config get packages --json') printf '%s\\n' '${JSON.stringify(patterns)}' ;;
   *) exit 99 ;;
 esac`,
     );
@@ -105,7 +105,10 @@ esac`,
     "pnpm-lock.yaml",
     "fixture consumed by the controlled pnpm subprocess\n",
   );
-  write("pnpm-workspace.yaml", 'packages: ["apps/*", "packages/*"]\n');
+  write(
+    "pnpm-workspace.yaml",
+    'packages: ["apps/*", "packages/*", "extensions/**"]\n',
+  );
   write("compose.yaml", `services:\n  postgres:\n    image: ${image}\n`);
   write("node_modules/@biomejs/biome/package.json", '{"version":"2.0.0"}');
   write("packages/example/package.json", '{"name":"@forge/example"}');
@@ -422,17 +425,12 @@ test("workspace checks fail closed on duplicate or inconsistent entries", (t) =>
     );
   }
 
-  pnpm(
-    pnpmVersion,
-    undefined,
-    undefined,
-    [...projects, root].map(({ path }) => JSON.stringify({ path })).join("\n"),
-  );
-  const duplicateDiscovery = doctor();
-  assert.equal(duplicateDiscovery.report.exitCode, 2);
-  assert.equal(duplicateDiscovery.check("env-workspaces").status, "error");
-  assert.equal(duplicateDiscovery.check("env-lockfile").status, "blocked");
-  assert.equal(duplicateDiscovery.check("env-dependencies").status, "blocked");
+  pnpm(pnpmVersion, undefined, undefined, ["apps/[ab]*"]);
+  const unsupported = doctor();
+  assert.equal(unsupported.report.exitCode, 2);
+  assert.equal(unsupported.check("env-workspaces").status, "error");
+  assert.equal(unsupported.check("env-lockfile").status, "blocked");
+  assert.equal(unsupported.check("env-dependencies").status, "blocked");
 
   pnpm();
   rmSync(join(cwd, "pnpm-workspace.yaml"));

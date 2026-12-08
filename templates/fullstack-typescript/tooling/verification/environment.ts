@@ -1,6 +1,7 @@
 import {
   accessSync,
   constants,
+  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -225,6 +226,65 @@ function workspaceProjects(
     throw new Error("Incomplete workspace inventory");
   }
   return entries;
+}
+
+const ignoredWorkspaceDirectories = new Set([
+  "node_modules",
+  "bower_components",
+]);
+
+function discoverWorkspace(output: Output) {
+  if (
+    output.exitCode !== 0 ||
+    output.truncated ||
+    !statSync("pnpm-workspace.yaml").isFile()
+  ) {
+    throw new Error("Cannot read workspace configuration");
+  }
+  const patterns: unknown = JSON.parse(output.stdout);
+  if (!Array.isArray(patterns))
+    throw new Error("Expected explicit workspace package patterns");
+
+  const paths = new Set([resolve(".")]);
+  function visit(directory: string, parts: readonly string[], index: number) {
+    const part = parts[index];
+    if (part === undefined) {
+      // Read the directory even if it has no manifest so an unreadable match
+      // cannot silently disappear from the inventory.
+      if (readdirSync(directory).includes("package.json")) paths.add(directory);
+      return;
+    }
+    if (part === "**") visit(directory, parts, index + 1);
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (
+        !entry.isDirectory() ||
+        entry.name.startsWith(".") ||
+        ignoredWorkspaceDirectories.has(entry.name)
+      )
+        continue;
+      if (part === "**" || part === "*" || part === entry.name) {
+        visit(
+          join(directory, entry.name),
+          parts,
+          part === "**" ? index : index + 1,
+        );
+      }
+    }
+  }
+
+  for (const pattern of patterns as unknown[]) {
+    if (typeof pattern !== "string")
+      throw new Error("Invalid workspace pattern");
+    const parts = pattern.split("/");
+    if (
+      parts.some((part) => !/^(?:[\w-][\w.-]*|\*{1,2})$/.test(part)) ||
+      parts.filter((part) => part === "**").length > 1
+    ) {
+      throw new Error("Unsupported workspace pattern");
+    }
+    visit(resolve("."), parts, 0);
+  }
+  return workspaceProjects([...paths].map((path) => ({ path })));
 }
 
 function checkWorkspace(
@@ -701,28 +761,10 @@ export function createEnvironmentChecks(): Check[] {
       id: "env-workspaces",
       profile: "fast",
       dependencies: ["env-pnpm"],
-      command: [
-        "pnpm",
-        "--recursive",
-        "--include-workspace-root",
-        "--no-sort",
-        "exec",
-        "--",
-        process.execPath,
-        "-p",
-        "JSON.stringify({ path: process.cwd() })",
-      ],
+      command: ["pnpm", "config", "get", "packages", "--json"],
       classify: (output) => {
         try {
-          if (output.exitCode !== 0 || output.truncated)
-            throw new Error("Discovery failed");
-          if (!statSync("pnpm-workspace.yaml").isFile())
-            throw new Error("Missing workspace configuration");
-          const rows: unknown[] = output.stdout
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line));
-          discovered = workspaceProjects(rows);
+          discovered = discoverWorkspace(output);
           return passed;
         } catch {
           return verdict([
@@ -733,7 +775,7 @@ export function createEnvironmentChecks(): Check[] {
               {
                 source: "pnpm-workspace.yaml",
                 remediation:
-                  "Check that the configured pnpm workspace projects contain readable, uniquely named manifests.",
+                  "Check the supported pnpm workspace patterns and make sure project manifests are readable and uniquely named.",
               },
             ),
           ]);
