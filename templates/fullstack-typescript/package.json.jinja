@@ -16,7 +16,7 @@
     "verify:full": "node tooling/verification/cli.ts --profile full",
     "verify:list": "node tooling/verification/cli.ts --list",
     "test:verification": "node --test tooling/verification/engine.test.ts",
-    "typecheck": "tsc --project tsconfig.json && pnpm --recursive run typecheck",
+    "typecheck": "tsc --project tsconfig.json && tsc --project tooling/verification/tsconfig.json && pnpm --recursive run typecheck",
     "contracts:generate": "pnpm --filter @forge/api contracts:export && pnpm --filter @forge/client generate",
     "contracts:check": "node tooling/check-contracts.mjs && pnpm contracts:generate && node tooling/check-contracts.mjs"
   },
