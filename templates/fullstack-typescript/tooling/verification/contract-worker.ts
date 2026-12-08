@@ -1,12 +1,21 @@
 import { spawn } from "node:child_process";
-import { constants, type FSWatcher, watch } from "node:fs";
 import {
-  cp,
+  constants,
+  copyFileSync,
+  type FSWatcher,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  symlinkSync,
+  watch,
+} from "node:fs";
+import {
   lstat,
   mkdir,
   open,
   readdir,
-  readlink,
   realpath,
   rm,
   writeFile,
@@ -174,35 +183,38 @@ function inside(root: string, path: string) {
   );
 }
 
-async function prepareDependencies(
+function prepareDependencies(
   source: string,
   target: string,
   dependencies: string[],
 ) {
   if (!dependencies.includes("node_modules")) throw new Error();
   const links: string[] = [];
-  for (const path of dependencies) {
-    if (!(await lstat(join(source, path))).isDirectory()) throw new Error();
-    await cp(join(source, path), join(target, path), {
-      recursive: true,
-      verbatimSymlinks: true,
-      mode: constants.COPYFILE_FICLONE,
-      filter: async (from, to) => {
-        const entry = await lstat(from);
-        if (entry.isSymbolicLink()) {
-          const link = await readlink(from);
-          if (isAbsolute(link) || !inside(target, resolve(dirname(to), link)))
-            throw new Error();
-          links.push(to);
-        } else if (!entry.isFile() && !entry.isDirectory()) {
+  function copyDirectory(from: string, to: string) {
+    mkdirSync(to);
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const input = join(from, entry.name);
+      const output = join(to, entry.name);
+      if (entry.isDirectory()) copyDirectory(input, output);
+      else if (entry.isFile()) {
+        // Fall back to an independent file copy when reflinks are unavailable.
+        copyFileSync(input, output, constants.COPYFILE_FICLONE);
+      } else if (entry.isSymbolicLink()) {
+        const link = readlinkSync(input);
+        if (isAbsolute(link) || !inside(target, resolve(dirname(output), link)))
           throw new Error();
-        }
-        return true;
-      },
-    });
+        symlinkSync(link, output);
+        links.push(output);
+      } else throw new Error();
+    }
+  }
+  for (const path of dependencies) {
+    const from = join(source, path);
+    if (!lstatSync(from).isDirectory()) throw new Error();
+    copyDirectory(from, join(target, path));
   }
   for (const link of links) {
-    if (!inside(target, await realpath(link))) throw new Error();
+    if (!inside(target, realpathSync(link))) throw new Error();
   }
 }
 
@@ -305,16 +317,22 @@ async function verify(
     let dependencyTime = 0;
     async function runGeneration(project: string, phase: string) {
       let started = performance.now();
-      await prepareDependencies(source, project, baseline.dependencies);
+      prepareDependencies(source, project, baseline.dependencies);
       dependencyTime += performance.now() - started;
       timings.dependenciesMs = Math.round(dependencyTime);
       started = performance.now();
       const generated = await generate(project, source).catch(() => undefined);
       timings[phase] = Math.round(performance.now() - started);
-      await rm(project, { recursive: true, force: true });
       return generated;
     }
     const first = await runGeneration(projects[0], "firstMs");
+    // Reclaim the first dependency tree before copying the second. The
+    // runner removes the remaining tree after the worker leaves its group.
+    ruleId = "CONTRACT-CLEANUP-ERROR";
+    const reclaimStarted = performance.now();
+    await rm(projects[0], { recursive: true, force: true });
+    timings.reclaimMs = Math.round(performance.now() - reclaimStarted);
+    ruleId = "CONTRACT-GENERATION-ERROR";
     const second = await runGeneration(projects[1], "secondMs");
     const elapsed = performance.now();
     if (!first || !second) throw new Error();

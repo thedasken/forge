@@ -29,6 +29,11 @@ const rules = {
     "Offline contract generation could not complete",
     "Check the local frozen installation and the OpenAPI and Orval generation configuration.",
   ],
+  "CONTRACT-CLEANUP-ERROR": [
+    "error",
+    "Could not remove the first contract generation snapshot",
+    "Check temporary directory permissions before rerunning verification.",
+  ],
   "CONTRACT-SNAPSHOT-ERROR": [
     "error",
     "Could not capture or prepare a safe contract snapshot",

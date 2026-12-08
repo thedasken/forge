@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { Output, Verdict } from "./config.ts";
 import type { Execute } from "./scheduler.ts";
 
@@ -147,7 +147,7 @@ const run: Execute = (check, signal) =>
     }
 
     const deadline = setTimeout(
-      () => stop("timeout", `Exceeded ${check.timeoutMs} ms`),
+      () => stop("timeout", `Command exceeded ${check.timeoutMs} ms`),
       check.timeoutMs,
     );
     child.stdout.on("data", (chunk: Buffer) => stdout.add(chunk));
@@ -200,40 +200,71 @@ const run: Execute = (check, signal) =>
 export const execute: Execute = async (check, signal) => {
   if (!check.privateScratch) return run(check, signal);
   const started = performance.now();
-  const scratchError = () => ({
-    status: "error" as const,
-    durationMs: Math.round(performance.now() - started),
-    diagnostics: [
-      {
-        severity: "error" as const,
-        ruleId: "CONTRACT-SNAPSHOT-ERROR",
-        message:
-          "Could not prepare or clean up temporary contract verification files.",
-        remediation:
-          "Check temporary directory permissions and available space.",
-      },
-    ],
-  });
+  const duration = () => Math.round(performance.now() - started);
+  let scratch: string;
   try {
-    const parent = await realpath(tmpdir());
-    const fromProject = relative(await realpath(process.cwd()), parent);
+    const parent = await fs.realpath(tmpdir());
+    const fromProject = relative(await fs.realpath(process.cwd()), parent);
     if (
       !isAbsolute(fromProject) &&
       fromProject !== ".." &&
       !fromProject.startsWith(`..${sep}`)
     ) {
-      return scratchError();
+      throw new Error();
     }
-    const scratch = await mkdtemp(join(parent, "forge-contracts-"));
-    try {
-      return await run(
-        { ...check, command: [...check.command, scratch] },
-        signal,
-      );
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
+    scratch = await fs.mkdtemp(join(parent, "forge-check-"));
   } catch {
-    return scratchError();
+    return {
+      status: signal.aborted ? "cancelled" : "error",
+      durationMs: duration(),
+      ...(signal.aborted && { reason: "Run interrupted" }),
+      diagnostics: [
+        check.privateScratch === true
+          ? {
+              severity: "error",
+              message: "Could not create a private temporary directory.",
+              remediation:
+                "Select a writable temporary directory outside the project with sufficient space.",
+            }
+          : check.privateScratch.prepareFailure,
+      ],
+    };
   }
+  let outcome: Awaited<ReturnType<Execute>>;
+  try {
+    outcome = signal.aborted
+      ? { status: "cancelled", diagnostics: [], durationMs: 0 }
+      : await run({ ...check, command: [...check.command, scratch] }, signal);
+  } catch {
+    outcome = {
+      status: "error",
+      durationMs: 0,
+      diagnostics: [],
+      reason: "Executor failed unexpectedly",
+    };
+  }
+  // The worker deadline ends when run settles, before directory removal.
+  try {
+    await fs.rm(scratch, { recursive: true, force: true });
+  } catch {
+    outcome.status = "error";
+    outcome.diagnostics = [
+      ...outcome.diagnostics,
+      {
+        severity: "error",
+        message: `Could not remove private temporary directory ${basename(scratch)}.`,
+        remediation:
+          "Check permissions and remove that directory from the temporary location used by this run.",
+      },
+    ];
+  }
+  if (signal.aborted) {
+    outcome.status = "cancelled";
+    if (outcome.reason !== "Run interrupted") {
+      outcome.reason = outcome.reason
+        ? `${outcome.reason} Run interrupted`
+        : "Run interrupted";
+    }
+  }
+  return { ...outcome, durationMs: duration() };
 };

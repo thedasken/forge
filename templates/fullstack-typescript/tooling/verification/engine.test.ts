@@ -8,10 +8,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { classifyBiome } from "./biome.ts";
 import { type Check, resolveChecks } from "./config.ts";
@@ -503,3 +505,107 @@ test(
   },
   (t) => assertSignalTeardown(t, true),
 );
+
+const scratchCheck = {
+  ...active,
+  id: "scratch-fixture",
+  privateScratch: true,
+  command: [
+    process.execPath,
+    "-e",
+    'require("node:fs").writeFileSync(process.argv[1] + "/owned", "fixture");',
+  ],
+} as const satisfies Check;
+
+test("scratch setup failure is generic for a non-contract check", async (t) => {
+  t.mock.method(fs, "mkdtemp", async () => {
+    throw new Error("PRIVATE_TEMP_SENTINEL");
+  });
+  const result = await execute(scratchCheck, new AbortController().signal);
+  assert.equal(result.status, "error");
+  assert.deepEqual(result.diagnostics, [
+    {
+      severity: "error",
+      message: "Could not create a private temporary directory.",
+      remediation:
+        "Select a writable temporary directory outside the project with sufficient space.",
+    },
+  ]);
+});
+
+test("scratch duration includes preparation and cleanup beyond the worker deadline", async (t) => {
+  const { mkdtemp, rm } = fs;
+  let path: string | undefined;
+  let cleanupMs = 0;
+  let preparedAt = 0;
+  t.mock.method(fs, "mkdtemp", async (prefix: string) => {
+    await delay(100);
+    preparedAt = performance.now();
+    return mkdtemp(prefix);
+  });
+  t.mock.method(
+    fs,
+    "rm",
+    async (scratch: string, options: Parameters<typeof rm>[1]) => {
+      path = scratch;
+      const started = performance.now();
+      await delay(1_100);
+      await rm(scratch, options);
+      cleanupMs = performance.now() - started;
+    },
+  );
+  const started = performance.now();
+  const result = await execute(
+    { ...scratchCheck, timeoutMs: 1_000 },
+    new AbortController().signal,
+  );
+  assert.equal(result.status, "passed");
+  assert(result.durationMs >= Math.floor(preparedAt - started + cleanupMs));
+  assert(path);
+  await assert.rejects(fs.access(path), { code: "ENOENT" });
+});
+
+test("scratch cleanup failure stays actionable with or without interruption", async (t) => {
+  const { rm } = fs;
+  for (const interrupted of [false, true]) {
+    const controller = new AbortController();
+    const mocked = t.mock.method(fs, "rm", async (scratch: string) => {
+      t.after(() => rm(scratch, { recursive: true, force: true }));
+      assert.equal(
+        await fs.readFile(join(scratch, "owned"), "utf8"),
+        "fixture",
+      );
+      if (interrupted) controller.abort();
+      throw new Error("PRIVATE_TEMP_SENTINEL");
+    });
+    try {
+      const [result] = await schedule(
+        [scratchCheck],
+        1,
+        controller.signal,
+        execute,
+      );
+      assert(result);
+      assert.equal(result.status, interrupted ? "cancelled" : "error");
+      assert.equal(result.reason, interrupted ? "Run interrupted" : undefined);
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.diagnostics.length, 1);
+      const [diagnostic] = result.diagnostics;
+      assert.match(
+        diagnostic?.message ?? "",
+        /remove private temporary directory forge-check-/,
+      );
+      assert.match(diagnostic?.remediation ?? "", /Check permissions/);
+      assert.doesNotMatch(
+        JSON.stringify(result),
+        /PRIVATE_TEMP_SENTINEL|CONTRACT/,
+      );
+      const report = aggregate([result], interrupted ? "SIGINT" : undefined);
+      assert.equal(report.status, "incomplete");
+      assert.equal(report.complete, false);
+      assert.equal(report.exitCode, interrupted ? 130 : 2);
+    } finally {
+      mocked.mock.restore();
+    }
+  }
+});

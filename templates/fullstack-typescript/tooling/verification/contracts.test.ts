@@ -43,7 +43,7 @@ async function project(t: TestContext) {
     "packages/schemas/index.mjs":
       'export { route } from "../../modules/new-feature.mjs";\n',
     "generate.mjs": `
-      import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+      import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
       import { basename, dirname } from "node:path";
       if (process.env.DATABASE_URL || existsSync(".env.local")) throw new Error("Ambient configuration");
       if (!existsSync("modules/empty")) throw new Error("Missing empty input directory");
@@ -51,6 +51,10 @@ async function project(t: TestContext) {
       if (mode === "snapshot-only") {
         writeFileSync("modules/new-feature.mjs", 'export const route = "/snapshot-only";');
       }
+      const dependency = "node_modules/private-data";
+      if (readFileSync(dependency, "utf8") !== "original") throw new Error("Shared dependency");
+      writeFileSync(dependency, "generation-local");
+      if (${JSON.stringify(artifactRoots)}.some(existsSync)) throw new Error("Existing artifact root");
       const { route } = await import("schemas/index.mjs");
       if (mode === "remote") {
         try {
@@ -82,6 +86,7 @@ async function project(t: TestContext) {
     ".env.local": "DATABASE_URL=DATABASE_SECRET_SENTINEL",
   };
   await mkdir(join(root, "node_modules"));
+  await writeFile(join(root, "node_modules/private-data"), "original");
   await mkdir(join(root, "modules/empty"), { recursive: true });
   await mkdir(join(root, "packages/schemas"), { recursive: true });
   await symlink("../packages/schemas", join(root, "node_modules/schemas"));
@@ -121,6 +126,10 @@ async function project(t: TestContext) {
 test("complete artifact inventory and snapshot workspace imports determine drift", async (t) => {
   const p = await project(t);
   assert.equal((await p.run()).status, "passed");
+  assert.equal(
+    await readFile(join(p.root, "node_modules/private-data"), "utf8"),
+    "original",
+  );
   // Only the private copy changes before the workspace import is resolved.
   // An import through an original checkout link would still return /new-feature.
   await p.mode("snapshot-only");
@@ -195,6 +204,15 @@ test("non-determinism, missing generation, symlinks and private process failures
     assert.equal(result.output, undefined);
   }
   await p.mode("normal");
+  const dependencyLink = join(p.root, "node_modules/escape");
+  await symlink(p.root, dependencyLink);
+  const escapingDependency = await p.run();
+  assert.equal(escapingDependency.status, "error");
+  assert.equal(
+    escapingDependency.diagnostics[0]?.ruleId,
+    "CONTRACT-GENERATION-ERROR",
+  );
+  await rm(dependencyLink);
   await rm(join(p.root, production), { recursive: true });
   await symlink(join(p.root, "modules"), join(p.root, production));
   assert.equal(

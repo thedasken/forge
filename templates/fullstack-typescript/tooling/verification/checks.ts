@@ -52,7 +52,15 @@ export const createChecks = (): readonly Check[] => [
     command: [process.execPath, "tooling/verification/contract-worker.ts"],
     timeoutMs: 60_000,
     classify: classifyContracts,
-    privateScratch: true,
+    privateScratch: {
+      prepareFailure: {
+        severity: "error",
+        ruleId: "CONTRACT-SNAPSHOT-ERROR",
+        message: "Could not prepare temporary contract verification files.",
+        remediation:
+          "Select a writable temporary directory outside the project with sufficient space.",
+      },
+    },
   },
   ...pending("standard", "V05", "postgres-integration").map((check) => ({
     ...check,
