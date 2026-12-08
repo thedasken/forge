@@ -87,6 +87,15 @@ Choix approuvé après V00 : conserver TypeScript 7 pour le développement et is
 
 ARCH-01 à 13 bloquantes dans la mesure où un contrôle fiable est implémentable ; ARCH-13 nécessite éventuellement une analyse complémentaire au graphe. Documenter explicitement toute partie non automatisée. Tester imports relatifs/alias, cycles entre modules même sans cycle de fichiers, nouveaux modules et cas autorisés. Exceptions ciblées et visibles ; revue humaine non imposable par le seul moteur.
 
+### Décisions V04 approuvées
+
+- dependency-cruiser est l'analyseur principal du graphe ; l'application garde TypeScript 7 et un espace de travail dédié `tooling/architecture` isole TypeScript 6. Le parseur effectivement résolu par dependency-cruiser est vérifié à l'exécution.
+- Les imports de types sont inclus. Cycles de fichiers et cycles agrégés entre modules métier. Le graphe est validé indépendamment (analyse syntaxique TypeScript des imports, présence de chaque fichier, avertissements, cohérence du résumé) ; tout graphe incomplet donne un résultat incomplet (code 2), jamais un succès.
+- ARCH-01 à 13 sont bloquantes ; ARCH-13 combine le graphe et une analyse syntaxique du sous-ensemble détectable de façon fiable ; ARCH-14 reste une convention documentée, jamais rapportée comme exécutée.
+- Registre d'exceptions centralisé, exact et versionné ; entrée inutilisée = erreur bloquante ; aucune exception pour les échecs d'analyse. La revue humaine est une convention de projet.
+- Règles adaptées au rôle des fichiers (production, adaptateurs, composition, tests, génération, outillage). Vérification obligatoire en Fast, Standard et Full, sans Docker, PostgreSQL ni Internet, sans correction automatique.
+- Diagnostics : ARCH-01–13 et ARCH-LAYOUT pour les violations confirmées ; ARCH-PARSER-INCOMPATIBLE, ARCH-GRAPH-INCOMPLETE, ARCH-ANALYSIS-ERROR, ARCH-RESOLUTION-ERROR et ARCH-EXCEPTION-INVALID pour les résultats incomplets ; ARCH-EXCEPTION-STALE bloquant. Voir le [rapport de validation V04](docs/audits/v0.2-v04-validation.md).
+
 ## 5. Tests et données
 
 Couverture : définir les globs à partir des couches réelles ; exclusions limitées et motivées (généré, déclarations, fixtures). Une couche absente du minimal est non applicable, pas une couverture fictive ; une couche présente mais non testée ne passe pas. V06 précise l’applicabilité par variante et V10 fixe l’agrégation des suites. Les seuils différenciés de VE-09 restent en vigueur. Factories métier locales, AAA, temps et aléatoire contrôlés, pas de seed global métier obligatoire. Tests DB : dériver les paramètres de connexion des ressources possédées, filtrer les variables PostgreSQL et Compose ambiantes et vérifier l’absence de connexion à une sentinelle externe. Utiliser des credentials administrateur générés pour le setup et des connexions limitées aux workers. Pas de rollback global masquant les commits concurrents ; reset des données métier sans effacer le registre de migrations. Tests simultanés dans un même worker interdits sauf scénario explicitement orchestré.

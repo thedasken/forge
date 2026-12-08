@@ -115,6 +115,91 @@ SH
   test -z "$(git --no-optional-locks status --porcelain --untracked-files=all)"
   cmp .git/index "$scratch/$variant-clean-index"
 
+  # Architecture fitness functions: real dependency-cruiser analysis offline,
+  # real violations in both variants, and preservation of the worktree.
+  fingerprint() {
+    git ls-files -z | xargs -0 sha256sum
+    sha256sum .git/index pnpm-lock.yaml package.json
+    find node_modules -type f -printf '%p %s %T@\n' | sort
+  }
+  fingerprint >"$scratch/$variant-arch-before"
+  unshare -Urn pnpm architecture:check
+  PATH="$scratch/no-docker:$PATH" expect_run 0 architecture verify --check architecture
+  unshare -Urn pnpm architecture:check --json >"$scratch/$variant-architecture-native.json"
+  reset_project() {
+    git checkout -q -- .
+    git clean -fdq
+    # Only this cleanup refreshes the index stat cache; restore the clean copy.
+    cp "$scratch/$variant-clean-index" .git/index
+  }
+  arch_case() {
+    local name=$1 rule=$2 code=${3:-1} status=${4:-failed}
+    cp .git/index "$scratch/$variant-arch-index"
+    expect_run "$code" "arch-$name" verify --check architecture
+    cmp .git/index "$scratch/$variant-arch-index"
+    node --input-type=module - "$scratch/$variant-arch-$name.json" "$rule" "$status" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const [file, rule, status] = process.argv.slice(2);
+const report = JSON.parse(readFileSync(file, "utf8"));
+const check = report.checks.find(({ id }) => id === "architecture");
+assert.equal(check.status, status);
+assert(check.diagnostics.some(({ ruleId }) => ruleId === rule), `${rule} not reported`);
+assert(!check.diagnostics.some(({ ruleId }) => ruleId === "ARCH-GRAPH-INCOMPLETE"));
+JS
+    reset_project
+  }
+  health=apps/api/src/modules/health/interface/http/routes.ts
+  printf 'import "../../../../app.js";\n' | cat - "$health" >"$health.new" && mv "$health.new" "$health"
+  arch_case backend-layer ARCH-04
+  mkdir -p apps/api/src/modules/probe/domain
+  printf 'import "zod";\nexport const probe = 1;\n' >apps/api/src/modules/probe/domain/probe.ts
+  arch_case new-module-domain ARCH-02
+  for module in probe-a probe-b; do
+    mkdir -p "apps/api/src/modules/$module/application" "apps/api/src/modules/$module/infrastructure"
+    printf 'export const value = 1;\n' >"apps/api/src/modules/$module/application/value.ts"
+    printf 'export { value } from "./application/value.js";\n' >"apps/api/src/modules/$module/index.ts"
+  done
+  printf 'import { value } from "../../probe-b/index.js";\nexport const adapter = value;\n' >apps/api/src/modules/probe-a/infrastructure/adapter.ts
+  printf 'import { value } from "../../probe-a/index.js";\nexport const adapter = value;\n' >apps/api/src/modules/probe-b/infrastructure/adapter.ts
+  arch_case module-cycle ARCH-06
+  mkdir -p apps/web/src/features/probe
+  printf 'export const probe = 1;\n' >apps/web/src/features/probe/index.ts
+  printf 'export const secret = 1;\n' >apps/web/src/features/probe/private.ts
+  printf 'import { secret } from "@/features/probe/private";\nexport const probe = secret;\n' >apps/web/src/features/health/probe-use.ts
+  arch_case feature-private ARCH-10
+  printf 'export const load = () => fetch("/api/health/live");\n' >apps/web/src/features/health/direct-http.ts
+  arch_case direct-http ARCH-13
+  printf 'import "../../../api/src/app.js";\nexport const leak = 1;\n' >apps/web/src/lib/leak.ts
+  arch_case frontend-backend ARCH-07
+  printf 'import "left-pad";\nexport const pad = 1;\n' >apps/api/src/platform/pad.ts
+  arch_case undeclared-dependency ARCH-12
+  # Review follow-up: indirect public exports, implicit composition roots,
+  # production imports of integration or tooling helpers, unanalyzable dynamics.
+  mkdir -p apps/api/src/modules/probe-a/infrastructure apps/api/src/modules/probe-a/application apps/api/src/modules/probe-b/infrastructure
+  printf 'export const secret = 1;\n' >apps/api/src/modules/probe-a/infrastructure/secret.ts
+  printf 'export const value = 1;\n' >apps/api/src/modules/probe-a/application/value.ts
+  printf 'import { secret } from "./infrastructure/secret.js";\nimport { value } from "./application/value.js";\nconst exposed = secret;\nexport { exposed as probeSecret, value };\n' >apps/api/src/modules/probe-a/index.ts
+  printf 'import { probeSecret } from "../../probe-a/index.js";\nexport const adapter = probeSecret;\n' >apps/api/src/modules/probe-b/infrastructure/adapter.ts
+  arch_case indirect-export ARCH-05
+  printf 'export const billing = 1;\n' >apps/api/src/billing.ts
+  arch_case root-level-service ARCH-LAYOUT
+  printf 'export const helper = 1;\n' >apps/api/integration/helper.ts
+  printf 'import "../integration/helper.js";\n' | cat - apps/api/src/app.ts >apps/api/src/app.ts.new && mv apps/api/src/app.ts.new apps/api/src/app.ts
+  arch_case integration-helper ARCH-04
+  printf 'export const load = (name: string) => import(name);\n' >apps/web/src/lib/dynamic-load.ts
+  arch_case dynamic-computed ARCH-DYNAMIC-UNANALYZED 2 error
+  # A new module and feature that follow the layout need no verifier change.
+  mkdir -p apps/api/src/modules/probe/domain apps/web/src/features/probe
+  printf 'export const probe = 1;\n' >apps/api/src/modules/probe/domain/probe.ts
+  printf 'export const probe = 1;\n' >apps/web/src/features/probe/index.ts
+  cp .git/index "$scratch/$variant-arch-index"
+  expect_run 0 arch-new-valid verify --check architecture
+  cmp .git/index "$scratch/$variant-arch-index"
+  reset_project
+  fingerprint >"$scratch/$variant-arch-after"
+  cmp "$scratch/$variant-arch-before" "$scratch/$variant-arch-after"
+
   fixture=tooling/typecheck.ts
   printf '\ndebugger;\n' >>"$fixture"
   git add "$fixture"
@@ -188,6 +273,18 @@ for (const name of ["contracts", "contracts-no-docker", "contracts-dirty"]) {
     "env-node", "env-pnpm", "env-workspaces", "env-lockfile", "env-dependencies", "contracts",
   ]);
 }
+const architectureSelection = { targets: ["architecture"] };
+for (const name of ["architecture", "arch-new-valid"]) {
+  const checks = checkRun(name, architectureSelection, "passed", true, 0);
+  assert.deepEqual(checks.map(({ id }) => id), [
+    "env-node", "env-pnpm", "env-workspaces", "env-lockfile", "env-dependencies", "architecture",
+  ]);
+}
+const architecture = readCase("architecture").checks.at(-1);
+assert(architecture.diagnostics.length >= 3 &&
+  architecture.diagnostics.every(({ ruleId }) => ruleId === "ARCH-EXCEPTION-APPLIED"));
+assert.deepEqual(read(`${prefix}-architecture-native.json`).checks.at(-1).diagnostics, architecture.diagnostics);
+console.log(`Targeted architecture ${readCase("architecture").durationMs} ms, subprocess ${architecture.durationMs} ms`);
 const drift = checkRun("contracts-drift", contractSelection, "failed", true, 1).at(-1);
 assert.deepEqual(readCase("native-drift").checks.at(-1).diagnostics, drift.diagnostics);
 assert(drift.diagnostics.some(({ ruleId }) => ruleId === "CONTRACT-DRIFT"));
