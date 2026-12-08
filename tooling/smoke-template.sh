@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}")
-scratch=$(mktemp -d /tmp/forge-template-smoke.XXXXXX)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/forge-template-smoke.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 
 if [[ $(copier --version) != 'copier 9.19.1' ]]; then
