@@ -105,6 +105,7 @@ esac`,
     "pnpm-lock.yaml",
     "fixture consumed by the controlled pnpm subprocess\n",
   );
+  write("pnpm-workspace.yaml", 'packages: ["apps/*", "packages/*"]\n');
   write("compose.yaml", `services:\n  postgres:\n    image: ${image}\n`);
   write("node_modules/@biomejs/biome/package.json", '{"version":"2.0.0"}');
   write("packages/example/package.json", '{"name":"@forge/example"}');
@@ -399,7 +400,7 @@ test("workspace listings cover discovery, including newly added projects outside
 });
 
 test("workspace checks fail closed on duplicate or inconsistent entries", (t) => {
-  const { run, pnpm, projects } = project(t);
+  const { cwd, run, pnpm, projects } = project(t);
   const doctor = () => run("--doctor", "--profile", "fast");
   const [root, ...workspaces] = projects;
   assert(root);
@@ -432,6 +433,13 @@ test("workspace checks fail closed on duplicate or inconsistent entries", (t) =>
   assert.equal(duplicateDiscovery.check("env-workspaces").status, "error");
   assert.equal(duplicateDiscovery.check("env-lockfile").status, "blocked");
   assert.equal(duplicateDiscovery.check("env-dependencies").status, "blocked");
+
+  pnpm();
+  rmSync(join(cwd, "pnpm-workspace.yaml"));
+  const missingConfiguration = doctor();
+  assert.equal(missingConfiguration.report.exitCode, 2);
+  assert.equal(missingConfiguration.check("env-workspaces").status, "error");
+  assert.equal(missingConfiguration.check("env-lockfile").status, "blocked");
 });
 
 test("image probes reject ambiguous Compose images and unpinned Dockerfile stages", (t) => {

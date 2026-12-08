@@ -98,7 +98,9 @@ to a later ticket is skipped, with its ticket in the reason.
 Environment probes are read-only and use local resources. Provision missing
 packages, images or daemon access manually. Fast discovers the project root and
 workspace projects using pnpm's recursive execution with the configured workspace
-patterns. Both the project listing and lockfile-only listing must contain exactly
+patterns in a required `pnpm-workspace.yaml`. The inventory accepts canonical
+project paths with letters, digits, underscores, dots, and hyphens. Both
+the project listing and lockfile-only listing must contain exactly
 one entry per discovered project and agree with its manifest name. An ambiguous
 or incomplete inventory fails verification. The lockfile check compares direct
 resolved versions and `workspace:*` links. The installation check reads direct

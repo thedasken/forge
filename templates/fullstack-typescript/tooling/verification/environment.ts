@@ -716,6 +716,8 @@ export function createEnvironmentChecks(): Check[] {
         try {
           if (output.exitCode !== 0 || output.truncated)
             throw new Error("Discovery failed");
+          if (!statSync("pnpm-workspace.yaml").isFile())
+            throw new Error("Missing workspace configuration");
           const rows: unknown[] = output.stdout
             .trim()
             .split("\n")
