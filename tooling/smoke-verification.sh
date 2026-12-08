@@ -57,6 +57,15 @@ verify() (
   cmp pnpm-lock.yaml "$scratch/$variant-lockfile"
   cmp .git/index "$scratch/$variant-clean-index"
 
+  mv pnpm-lock.yaml "$scratch/$variant-moved-lock"
+  expect_run 2 no-lock verify:doctor --profile fast
+  test ! -e pnpm-lock.yaml
+  mv "$scratch/$variant-moved-lock" pnpm-lock.yaml
+  mv node_modules "$scratch/$variant-moved-modules"
+  expect_run 2 no-modules verify:doctor --profile fast
+  test ! -e node_modules
+  mv "$scratch/$variant-moved-modules" node_modules
+
   mkdir -p "$scratch/no-docker"
   cat >"$scratch/no-docker/docker" <<'SH'
 #!/bin/sh
@@ -136,6 +145,12 @@ for (const profile of ["fast", "standard", "full"]) {
   if (profile === "full") assert(checks.some(({ id, status }) => id === "env-browser" && status === "skipped"));
   console.log(`Doctor ${profile} ${report.durationMs} ms, exit ${report.exitCode}`);
 }
+const noLock = readCase("no-lock");
+assert(noLock.checks.find(({ id }) => id === "env-lockfile").diagnostics.some(({ ruleId, source }) =>
+  ruleId === "ENV-LOCKFILE-MISMATCH" && source === "pnpm-lock.yaml"));
+assert.equal(noLock.checks.find(({ id }) => id === "env-dependencies").status, "passed");
+const noModules = readCase("no-modules");
+assert.equal(noModules.checks.find(({ id }) => id === "env-dependencies").status, "error");
 const noDocker = readCase("no-docker");
 assert.equal(noDocker.checks.find(({ id }) => id === "env-docker").status, "error");
 assert.equal(noDocker.checks.find(({ id }) => id === "lint").status, "passed");

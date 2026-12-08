@@ -61,7 +61,7 @@ Cibles provisoires à chaud approuvées après V00 : Fast 20–30 s, Standard 60
 - Intégrer les prérequis granulaires au graphe existant. Un échec d’environnement bloque uniquement les dépendants et rend la vérification incomplète. Les profils restent cumulatifs.
 - Vérifier hors ligne les dépendances directes installées, les liens workspace et les versions résolues des importeurs via le listing natif du lockfile. L’installation propre gelée en V13 reste nécessaire pour la reproductibilité complète.
 - Doctor sélectionne uniquement les contrôles d’environnement du profil, avec sortie lisible ou JSON (`mode: "doctor"`). Les diagnostics structurés indiquent le prérequis, la source, les valeurs sûres et la remédiation. Les sorties brutes d’infrastructure sont exclues.
-- Toute vérification est en lecture seule hors artefacts habituels. Installation, téléchargement, mise à jour, réparation et démarrage de services relèvent d’une action explicite de l’opérateur. Le navigateur reste en attente de V07.
+- Toute vérification est en lecture seule hors artefacts habituels. Installation, téléchargement, mise à jour, réparation et démarrage de services relèvent d’une action explicite de l’opérateur. Le workspace désactive le bootstrap et la réinstallation implicites de pnpm. Le navigateur reste en attente de V07.
 
 ### Résultats et codes
 

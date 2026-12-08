@@ -107,7 +107,9 @@ frozen install is needed to validate the full resolution and installation.
 
 The authoritative pins are `engines.node` and `packageManager` in
 `package.json`. Doctor compares them with the current runtime and local pnpm
-and checks the corresponding `.nvmrc` and Dockerfile declarations. If the
+and checks the corresponding `.nvmrc` and Dockerfile declarations.
+The workspace disables pnpm version provisioning and install-on-run. Install
+dependencies explicitly with the pinned tools. If the
 pnpm launcher fails before Doctor starts, invoke the CLI from the project root
 with a locally available Node.js that can execute its TypeScript entry point.
 
@@ -122,11 +124,11 @@ compare with `packageManager`. A shim without a cached runtime can still fail.
 
 ```sh
 COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_AUTO_PIN=0 \
-  PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
+  PNPM_CONFIG_PM_ON_FAIL=ignore PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
   npm_config_manage_package_manager_versions=false pnpm --version
 ```
 
-An outer `pnpm verify:doctor` launcher can resolve its own runtime before the
+An external pnpm shim can resolve its own runtime before the
 engine starts. Use the direct Node.js entry point to bypass that launcher when
 diagnosing missing or incompatible tooling offline.
 

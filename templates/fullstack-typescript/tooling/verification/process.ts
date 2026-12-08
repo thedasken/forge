@@ -50,6 +50,8 @@ export const execute: Execute = (check, signal) =>
           COREPACK_ENABLE_AUTO_PIN: "0",
           PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS: "false",
           npm_config_manage_package_manager_versions: "false",
+          PNPM_CONFIG_PM_ON_FAIL: "ignore",
+          PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false",
           PNPM_CONFIG_OFFLINE: "true",
           npm_config_offline: "true",
         },

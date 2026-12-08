@@ -62,6 +62,7 @@ function project(t: TestContext) {
       "bin/pnpm",
       `
 test "$COREPACK_ENABLE_NETWORK" = 0 && test "$PNPM_CONFIG_OFFLINE" = true &&
+test "$PNPM_CONFIG_PM_ON_FAIL" = ignore && test "$PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN" = false &&
 test "$PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS" = false || exit 98
 case "$*" in
   lint*) exec ./node_modules/.bin/biome check . ;;
