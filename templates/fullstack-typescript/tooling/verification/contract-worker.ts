@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, type FSWatcher, watch } from "node:fs";
 import {
   cp,
   lstat,
   mkdir,
+  open,
   readdir,
-  readFile,
   readlink,
   realpath,
+  rm,
   writeFile,
 } from "node:fs/promises";
 import {
@@ -58,34 +59,53 @@ function stamp(stat: Awaited<ReturnType<typeof lstat>>) {
   ].join(":");
 }
 
-async function inventory(root: string, artifacts: boolean) {
+function excludedSourceName(name: string) {
+  return (
+    name === "node_modules" ||
+    excluded.has(name) ||
+    name === ".env" ||
+    (name.startsWith(".env.") && !name.endsWith(".example")) ||
+    name.endsWith(".tsbuildinfo")
+  );
+}
+
+async function inventory(
+  root: string,
+  artifacts: boolean,
+  onDirectory?: (path: string, artifacts: boolean) => void,
+) {
   const files: Inventory = new Map();
   const dependencies: string[] = [];
   async function visit(path: string) {
     if (!artifacts && path) {
       const name = path.split("/").at(-1) ?? "";
-      if (name === "node_modules") {
-        dependencies.push(path);
-        return;
-      }
+      if (name === "node_modules") dependencies.push(path);
       if (
-        artifactRoots.some((root) => root === path) ||
-        excluded.has(name) ||
-        name === ".env" ||
-        (name.startsWith(".env.") && !name.endsWith(".example")) ||
-        name.endsWith(".tsbuildinfo")
+        excludedSourceName(name) ||
+        artifactRoots.some((root) => root === path)
       )
         return;
     }
     const absolute = join(root, path);
     const before = await lstat(absolute);
     if (before.isDirectory()) {
+      onDirectory?.(path, artifacts);
       for (const name of (await readdir(absolute)).sort()) {
         await visit(path ? `${path}/${name}` : name);
       }
     } else if (before.isFile()) {
-      const bytes = await readFile(absolute);
-      if (stamp(before) !== stamp(await lstat(absolute))) throw new Error();
+      const handle = await open(
+        absolute,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      let bytes: Buffer;
+      try {
+        if (stamp(before) !== stamp(await handle.stat())) throw new Error();
+        bytes = await handle.readFile();
+        if (stamp(before) !== stamp(await lstat(absolute))) throw new Error();
+      } finally {
+        await handle.close();
+      }
       files.set(path, {
         bytes,
         stamp: stamp(before),
@@ -127,8 +147,8 @@ function differences(
   expected: Inventory,
   actual: Inventory,
   compareStamps = false,
-): ContractIssue[] {
-  const issues: ContractIssue[] = [];
+): (ContractIssue & { file: string })[] {
+  const issues: (ContractIssue & { file: string })[] = [];
   for (const [file, value] of expected) {
     const other = actual.get(file);
     if (!other) issues.push({ ruleId: "CONTRACT-MISSING", file });
@@ -221,23 +241,37 @@ async function generate(project: string, source: string) {
     child.on("error", fail);
     child.on("close", (code) => (code === 0 ? done() : fail(new Error())));
   });
-  const { files } = await inventory(project, true);
-  if (requiredArtifacts.some((path) => !files.has(path))) throw new Error();
-  return files;
+  return (await inventory(project, true)).files;
 }
 
 async function verify(
-  scratch: string,
+  scratch: string | undefined,
   timings: Record<string, number>,
 ): Promise<ContractIssue[]> {
-  const source = await realpath(process.cwd());
   const started = performance.now();
   let ruleId: ContractIssue["ruleId"] = "CONTRACT-SNAPSHOT-ERROR";
+  const watchers: FSWatcher[] = [];
+  let changed = false;
   try {
-    if (inside(source, await realpath(scratch))) throw new Error();
-    const baseline = await inventory(source, false);
-    const original = (await inventory(source, true)).files;
-    const projects = ["a", "b"].map((name) => join(scratch, name));
+    const source = await realpath(process.cwd());
+    if (!scratch || inside(source, await realpath(scratch))) throw new Error();
+    function observe(path: string, artifacts: boolean) {
+      const watcher = watch(
+        join(source, path),
+        { persistent: false },
+        (_event, name) => {
+          if (artifacts || name === null || !excludedSourceName(name))
+            changed = true;
+        },
+      );
+      watchers.push(watcher);
+      watcher.on("error", () => {
+        changed = true;
+      });
+    }
+    const baseline = await inventory(source, false, observe);
+    const original = (await inventory(source, true, observe)).files;
+    const projects = [join(scratch, "a"), join(scratch, "b")] as const;
     for (const project of projects) {
       await mkdir(project);
       for (const [file, { bytes, mode }] of baseline.files) {
@@ -250,6 +284,7 @@ async function verify(
       const final = await inventory(source, false);
       const artifacts = await inventory(source, true);
       return (
+        !changed &&
         baseline.dependencies.join("\0") === final.dependencies.join("\0") &&
         !differences(baseline.files, final.files, true).length &&
         !differences(original, artifacts.files, true).length
@@ -258,20 +293,30 @@ async function verify(
     ruleId = "CONTRACT-SOURCE-CHANGED";
     if (!(await unchanged())) throw new Error();
     timings.snapshotMs = Math.round(performance.now() - started);
-    let elapsed = performance.now();
     ruleId = "CONTRACT-GENERATION-ERROR";
-    for (const project of projects) {
+    let dependencyTime = 0;
+    async function runGeneration(project: string, phase: string) {
+      let started = performance.now();
       await prepareDependencies(source, project, baseline.dependencies);
+      dependencyTime += performance.now() - started;
+      timings.dependenciesMs = Math.round(dependencyTime);
+      started = performance.now();
+      const generated = await generate(project, source).catch(() => undefined);
+      timings[phase] = Math.round(performance.now() - started);
+      await rm(project, { recursive: true, force: true });
+      return generated;
     }
-    timings.dependenciesMs = Math.round(performance.now() - elapsed);
-    elapsed = performance.now();
-    const first = await generate(projects[0], source);
-    timings.firstMs = Math.round(performance.now() - elapsed);
-    elapsed = performance.now();
-    const second = await generate(projects[1], source);
-    timings.secondMs = Math.round(performance.now() - elapsed);
-    elapsed = performance.now();
+    const first = await runGeneration(projects[0], "firstMs");
+    const second = await runGeneration(projects[1], "secondMs");
+    const elapsed = performance.now();
+    if (!first || !second) throw new Error();
     const inconsistent = differences(first, second);
+    if (
+      !inconsistent.length &&
+      requiredArtifacts.some((path) => !first.has(path))
+    ) {
+      throw new Error();
+    }
     const issues = inconsistent.length
       ? inconsistent.map(
           ({ file }): ContractIssue => ({
@@ -285,7 +330,9 @@ async function verify(
     if (!(await unchanged())) throw new Error();
     return issues;
   } catch {
-    return [{ ruleId }];
+    return [{ ruleId: changed ? "CONTRACT-SOURCE-CHANGED" : ruleId }];
+  } finally {
+    for (const watcher of watchers) watcher.close();
   }
 }
 

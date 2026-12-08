@@ -200,10 +200,52 @@ The integration suite uses an isolated PostgreSQL Compose project, random
 credentials and port, and its own volume. It cleans up the project and volume
 on exit. The development database can keep running.
 
-Run `pnpm contracts:generate` after changing route schemas. It exports OpenAPI
-and runs Orval offline without a listening API or database. Commit generated
-files with the corresponding source changes. The consistency check compares
-generated files to the current commit before and after regeneration.
+Run `pnpm contracts:generate` to update OpenAPI and Orval clients after changing
+route schemas. Generation uses the application factory and an offline fixture
+without starting a server or accessing a database. Commit generated files
+with their corresponding source changes.
+
+`pnpm contracts:check` and `pnpm verify --check contracts` run the same check.
+Standard and Full require it. The check captures the current files, including
+staged, unstaged and untracked inputs, and runs generation twice in separate
+temporary copies. It compares all files under `packages/client/generated` and
+`packages/client/test/generated` byte for byte. Coherent uncommitted changes
+pass. After drift, run `pnpm contracts:generate`, review the diff, and remove
+any obsolete files the check lists. Verification leaves the original
+artifacts intact. The engine saves its usual report. The native command
+writes its result only to the terminal and also accepts `--json`.
+
+The snapshot policy includes ordinary files throughout the project, even in
+ignored directories, with these reserved exclusions at any depth: `.git`,
+`.forge`, `.npmrc`, `.env` and `.env.*` except examples, `.cache`,
+`.pnpm-store`, `.turbo`, `coverage`, `dist`, `build`, `test-results`,
+`playwright-report`, `pgdata`, `postgres-data` and `*.tsbuildinfo`. The two
+artifact roots are captured for comparison and start empty in each copy.
+Keep generation inputs outside reserved paths and local credentials and
+database data outside the included tree. Project files and generated
+artifacts must be regular files and directories. If you change the generated
+paths, update the generator and the declared artifact roots together.
+
+The check requires the pinned local toolchain and a frozen-installed pnpm
+workspace with project-relative links. It makes private dependency copies,
+preserves valid relative workspace and store links, and rejects links that
+resolve outside the copy. Generation receives a small environment with
+private home and cache directories and offline pnpm settings. Set `TMPDIR`
+to a writable location outside the project with space for an installed
+workspace copy if the default temporary filesystem has a small quota.
+No registry, Docker, Compose or PostgreSQL installation is needed for the
+targeted check.
+
+The verifier watches included directories and rechecks file identity,
+metadata and contents after capture and before returning a verdict.
+Concurrent observed changes invalidate the run. Filesystem watcher delivery
+and the final read are non-atomic, so quiesce editors and generation for a
+strict point-in-time guarantee. Keep the local installation fixed while
+checking. Normal timeout and controlled termination stop the process group
+and remove the run's private files. SIGKILL of the runner or system failure
+can leave a temporary directory. This isolates normal generation side
+effects. Repository generators and installed packages run as trusted code
+with the user's OS permissions.
 
 Use `pnpm --filter @forge/web preview` to serve the production frontend build
 locally with the same API proxy settings.
@@ -213,8 +255,7 @@ exact dependency pins, the shared lockfile and Docker tag and digest changes
 with the checks above. Keep Node's `.nvmrc`, manifest and image tag aligned,
 and pnpm's manifest and Dockerfile pins aligned. Update version references
 in documentation, the Biome schema URL and any pnpm build approvals as needed.
-Run `pnpm contracts:generate` and commit changed artifacts before running
-`pnpm contracts:check`. The app owns these artifacts after generation.
+The app owns these artifacts after Copier generation.
 
 ## Deploy with Docker Compose
 

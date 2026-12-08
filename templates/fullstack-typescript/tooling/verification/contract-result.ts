@@ -76,9 +76,20 @@ export function classifyContracts(output: Output): Verdict {
             : undefined;
     if (!status || (status === "passed") !== (result.issues.length === 0))
       throw new Error();
+    if (status === "error" && result.issues.length !== 1) throw new Error();
     const diagnostics: Diagnostic[] = [];
+    const files = new Set<string>();
+    const nonDeterministic =
+      result.issues[0]?.ruleId === "CONTRACT-NONDETERMINISTIC";
     for (const issue of result.issues as ContractIssue[]) {
-      if (!issue || !Object.hasOwn(rules, issue.ruleId)) throw new Error();
+      if (
+        !issue ||
+        typeof issue.ruleId !== "string" ||
+        !Object.hasOwn(rules, issue.ruleId) ||
+        Object.keys(issue).some((key) => key !== "ruleId" && key !== "file") ||
+        (issue.ruleId === "CONTRACT-NONDETERMINISTIC") !== nonDeterministic
+      )
+        throw new Error();
       const [expected, message, remediation] = rules[issue.ruleId];
       if (
         expected !== status ||
@@ -87,6 +98,10 @@ export function classifyContracts(output: Output): Verdict {
           : issue.file !== undefined)
       ) {
         throw new Error();
+      }
+      if (issue.file !== undefined) {
+        if (files.has(issue.file)) throw new Error();
+        files.add(issue.file);
       }
       diagnostics.push({
         severity: "error",
