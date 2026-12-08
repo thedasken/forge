@@ -399,9 +399,7 @@ test("rejects optional-only profiles and preserves targeted and mixed selections
   assert.equal(mixedReport.checks[1].status, "passed");
 });
 
-test("real SIGINT writes a partial report and kills a TERM-resistant descendant with closed stdio", {
-  timeout: 8_000,
-}, async (t) => {
+async function assertSignalTeardown(t: TestContext, doctor: boolean) {
   const cwd = mkdtempSync(join(tmpdir(), "forge-verification-"));
   const server = createServer();
   t.after(() => {
@@ -421,8 +419,8 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   writeFileSync(
     join(engine, "checks.ts"),
     `export const checks = [
-      { id: "lint", profile: "fast", required: true, command: [process.execPath, process.env.FORGE_FIXTURE], timeoutMs: 5_000 },
-      { id: "unit", profile: "fast", required: true, unavailable: "fixture" },
+      { id: "lint", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, command: [process.execPath, process.env.FORGE_FIXTURE], timeoutMs: 5_000 },
+      { id: "unit", profile: "fast", required: true, environment: ${doctor ? "true" : "undefined"}, unavailable: "fixture" },
     ];`,
   );
   const fixture = fileURLToPath(
@@ -436,10 +434,9 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
     [
       join(engine, "cli.ts"),
       "--json",
-      "--check",
-      "lint",
-      "--check",
-      "unit",
+      ...(doctor
+        ? ["--doctor", "--profile", "fast"]
+        : ["--check", "lint", "--check", "unit"]),
       "--concurrency",
       "1",
     ],
@@ -474,6 +471,8 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
   await killed;
   assert.equal(markers, "ready\nTERM\n");
   const report = JSON.parse(stdout);
+  assert.equal(report.mode, doctor ? "doctor" : undefined);
+  assert.equal(report.exitCode, 130);
   assert.equal(report.interruption, "SIGINT");
   assert.equal(report.status, "incomplete");
   assert.equal(report.complete, false);
@@ -487,4 +486,20 @@ test("real SIGINT writes a partial report and kills a TERM-resistant descendant 
     ),
     report,
   );
-});
+}
+
+test(
+  "real SIGINT writes a partial report and kills a TERM-resistant descendant with closed stdio",
+  {
+    timeout: 8_000,
+  },
+  (t) => assertSignalTeardown(t, false),
+);
+
+test(
+  "Doctor writes its partial JSON report on SIGINT and exits 130",
+  {
+    timeout: 8_000,
+  },
+  (t) => assertSignalTeardown(t, true),
+);
