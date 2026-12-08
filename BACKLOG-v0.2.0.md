@@ -68,6 +68,8 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 
 ## V09 — Reporting et preuves
 - Schéma JSON v1, diagnostics et rapports natifs, provenance, chemins relatifs, artefacts par run, rétention 10, clean, mode JSON stdout pur.
+- Rendre les diagnostics Biome actionnables avec le fichier et la ligne.
+- Masquer les données sensibles dans les sorties des sous-processus, y compris en mode verbose, avant d’intégrer des contrôles manipulant ces données.
 - Acceptation : validation du schéma sur succès/échec/incomplet/interruption contrôlée ; codes cohérents ; deux runs distincts ; run actif protégé ; pas de secrets dans fixtures de diagnostic.
 
 ## V10 — Tests comportementaux et couverture
@@ -84,6 +86,7 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 
 ## V13 — Intégration, docs et release
 - Exécuter profils sur variantes générées depuis commit propre, tester violations injectées dans copies jetables, vérifier refresh lockfile et Renovate, documenter CLI et limites.
+- Vérifier sur les deux variantes une installation standard avec `pnpm install --frozen-lockfile`, sans le contournement temporaire `--trust-lockfile`.
 - Expérience application indépendante, mesurer résultats et comparer prudemment à Chronos ; revue humaine avant tag.
 - Acceptation : protocole RELEASE-VALIDATION-v0.2.0.md complété avec preuves, aucun défaut bloquant non résolu, aucune exigence obligatoire non vérifiée.
 

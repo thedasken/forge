@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { classifyBiome } from "./biome.ts";
 import { type Check, resolveChecks } from "./config.ts";
@@ -281,6 +287,116 @@ test("CLI argument failures preserve a single JSON document", async () => {
   });
   assert.equal(error, 3);
   assert.equal(JSON.parse(stdout).exitCode, 3);
+});
+
+function fixtureCli(t: TestContext, checks: Check[], executor: string) {
+  const cwd = mkdtempSync(join(tmpdir(), "forge-verification-review-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const engine = join(cwd, "engine");
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), engine, {
+    recursive: true,
+  });
+  writeFileSync(
+    join(engine, "checks.ts"),
+    `export const checks = ${JSON.stringify(checks)};`,
+  );
+  writeFileSync(join(engine, "process.ts"), executor);
+  return (...args: string[]) => {
+    const { error, status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(engine, "cli.ts"), "--json", ...args],
+      { cwd, encoding: "utf8", timeout: 5_000 },
+    );
+    assert.ifError(error);
+    return { status, stderr, stdout, cwd };
+  };
+}
+
+test("reports synchronous throws and rejected promises while releasing their resource", (t) => {
+  const run = fixtureCli(
+    t,
+    [
+      { ...active, id: "throws", resources: ["shared"] },
+      { ...active, id: "rejects", resources: ["shared"] },
+      { ...active, id: "waiter", resources: ["shared"] },
+      { ...active, id: "after-throw", dependencies: ["throws"] },
+      { ...active, id: "after-rejection", dependencies: ["rejects"] },
+      { ...active, id: "independent" },
+    ],
+    `
+    export function execute({ id }) {
+      if (id === "throws") throw new Error("sync fixture");
+      if (id === "rejects") return Promise.reject(new Error("async fixture"));
+      return Promise.resolve({ status: "passed", durationMs: 0, diagnostics: [] });
+    }
+  `,
+  );
+  const result = run();
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(
+    [report.status, report.complete, report.exitCode],
+    ["incomplete", false, 2],
+  );
+  assert.deepEqual(
+    report.checks.map(({ status }: CheckResult) => status),
+    ["error", "error", "passed", "blocked", "blocked", "passed"],
+  );
+  assert.match(report.checks[3].reason, /throws error/);
+  assert.match(report.checks[4].reason, /rejects error/);
+  assert.deepEqual(
+    JSON.parse(
+      readFileSync(
+        join(
+          result.cwd,
+          ".forge/verification/runs",
+          report.runId,
+          "report.json",
+        ),
+        "utf8",
+      ),
+    ),
+    report,
+  );
+});
+
+test("rejects optional-only profiles and preserves targeted and mixed selections", (t) => {
+  const run = fixtureCli(
+    t,
+    [
+      {
+        id: "pending",
+        profile: "fast",
+        required: false,
+        unavailable: "fixture",
+      },
+      { ...active, id: "mandatory", profile: "standard" },
+    ],
+    `
+    export async function execute() {
+      return { status: "passed", durationMs: 0, diagnostics: [] };
+    }
+  `,
+  );
+  const invalid = run("--profile", "fast");
+  assert.equal(invalid.status, 3, invalid.stderr);
+  const invalidReport = JSON.parse(invalid.stdout);
+  assert.equal(invalidReport.exitCode, 3);
+  assert.match(invalidReport.error, /at least one required check/);
+
+  const targeted = run("--check", "pending");
+  assert.equal(targeted.status, 2, targeted.stderr);
+  const targetedReport = JSON.parse(targeted.stdout);
+  assert.deepEqual(targetedReport.selection, { targets: ["pending"] });
+  assert.equal(targetedReport.checks[0].required, true);
+  assert.equal(targetedReport.checks[0].status, "skipped");
+
+  const mixed = run("--profile", "standard");
+  assert.equal(mixed.status, 0, mixed.stderr);
+  const mixedReport = JSON.parse(mixed.stdout);
+  assert.equal(mixedReport.checks[0].required, false);
+  assert.equal(mixedReport.checks[0].status, "skipped");
+  assert.equal(mixedReport.checks[1].status, "passed");
 });
 
 test("real SIGINT writes a partial report and kills a TERM-resistant descendant with closed stdio", {

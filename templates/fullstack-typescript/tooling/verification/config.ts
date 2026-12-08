@@ -150,6 +150,11 @@ export function resolveChecks(
     }
   }
   if (selected.size === 0) throw new Error("No checks selected.");
+  if (required.size === 0) {
+    throw new Error(
+      `Profile ${profile} must select at least one required check.`,
+    );
+  }
   return [...sorted.values()]
     .filter((check) => selected.has(check.id))
     .map((check) => ({ ...check, required: required.has(check.id) }));

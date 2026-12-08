@@ -79,14 +79,26 @@ export async function schedule(
         )
           continue;
         for (const resource of needed) resources.add(resource);
-        const task = execute(check, signal)
-          .then(({ output, ...outcome }) => {
-            record(check, outcome, output);
-          })
-          .finally(() => {
-            for (const resource of needed) resources.delete(resource);
-            running.delete(check.id);
-          });
+        const started = performance.now();
+        const task = (async () => {
+          let execution: Awaited<ReturnType<Execute>>;
+          try {
+            execution = await execute(check, signal);
+          } catch {
+            record(check, {
+              status: "error",
+              durationMs: Math.round(performance.now() - started),
+              diagnostics: [],
+              reason: "Executor failed unexpectedly",
+            });
+            return;
+          }
+          const { output, ...outcome } = execution;
+          record(check, outcome, output);
+        })().finally(() => {
+          for (const resource of needed) resources.delete(resource);
+          running.delete(check.id);
+        });
         running.set(check.id, task);
       }
       pending.delete(check);
