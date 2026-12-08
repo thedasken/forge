@@ -40,7 +40,7 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 
 ## V02 — Environment/doctor
 - Preflight ciblé par dépendance ; pins Node/pnpm, lockfile, Docker/Compose, navigateur, images, permissions et config. Doctor sans auto-install.
-- Acceptation : runtime divergent signalé selon politique stricte à confirmer en V00 ; Docker absent ne bloque pas lint/unit ; message actionnable sans secret.
+- Acceptation : runtime divergent signalé selon politique stricte à préciser en V02 à partir des écarts V00 ; Docker absent ne bloque pas lint/unit ; message actionnable sans secret.
 
 ## V03 — Contrats
 - Réutiliser tooling/check-contracts.mjs et génération offline. Vérifier absence de drift sans écraser un worktree dirty ; intégrer Standard/Full et commande native.
@@ -51,7 +51,7 @@ Statut : cadrage validé et V00 approuvé. IDs V01–V12 conservent les thèmes 
 - Acceptation : fixtures positives/négatives pour chaque règle automatisée, nouveau module inconnu détecté, minimal valide, exception visible, aucune exclusion silencieuse.
 
 ## V05 — Isolation PostgreSQL
-- Testcontainers sous réserve V00, sinon Compose existant ; conteneur par suite, DB par worker, migrations, reset, credentials/ports uniques, nettoyage ciblé.
+- Testcontainers validé sur le prototype V00 ; confirmer le choix face à Compose en V05 ; conteneur par suite, DB par worker, migrations, reset, credentials/ports uniques, nettoyage ciblé.
 - Acceptation : deux suites concurrentes, workers isolés, base dev active intacte, URL externe ignorée/rejetée, échec et timeout nettoyés, Docker absent correctement classé.
 
 ## V06 — Indépendance des variantes
